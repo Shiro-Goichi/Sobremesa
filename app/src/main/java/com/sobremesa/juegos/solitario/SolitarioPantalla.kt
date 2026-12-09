@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,7 @@ import com.sobremesa.juegos.ui.reloj
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -77,6 +79,8 @@ fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
     var confirmarNueva by remember { mutableStateOf(false) }
     var terminando by remember { mutableStateOf(false) }
     var aviso by remember { mutableStateOf<String?>(null) }
+    var buscandoPista by remember { mutableStateOf(false) }
+    val alcance = rememberCoroutineScope()
     val vibrador = LocalHapticFeedback.current
     val e = juego.estado
     // Revisa en segundo plano si ya no hay forma de avanzar (después de cada movimiento)
@@ -142,9 +146,18 @@ fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                 if (e.sePuedeTerminar) {
                     Herramienta("⚡", "Terminar", Modifier.weight(1f), !terminando) { terminando = true }
                 } else if (prefs.pistas) {
-                    Herramienta("💡", "Pista", Modifier.weight(1f)) {
-                        juego.pedirPista()
-                        if (juego.pista == null) aviso = "No quedan jugadas. Prueba con una nueva."
+                    Herramienta("💡", "Pista", Modifier.weight(1f), !buscandoPista) {
+                        // La pista busca en segundo plano para no trabar el juego
+                        buscandoPista = true
+                        val antes = e
+                        alcance.launch {
+                            val j = withContext(Dispatchers.Default) { Reglas.pista(antes) { !isActive } }
+                            buscandoPista = false
+                            if (juego.estado === antes) {
+                                juego.pista = j
+                                if (j == null) aviso = "No quedan jugadas. Prueba con una nueva."
+                            }
+                        }
                     }
                 }
                 Herramienta("＋", "Nueva", Modifier.weight(1f), !terminando) { confirmarNueva = true }

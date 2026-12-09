@@ -148,8 +148,8 @@ object Reglas {
         return null
     }
 
-    /** Busca una jugada útil para la pista. */
-    fun pista(e: Estado): Jugada? {
+    /** Pista rápida sin búsqueda (por si la búsqueda completa no alcanza). */
+    private fun pistaRapida(e: Estado): Jugada? {
         val origenes = buildList {
             add(Lugar.Descarte)
             e.columnas.forEachIndexed { i, c ->
@@ -185,9 +185,11 @@ object Reglas {
         return null
     }
 
-    /** Todas las jugadas posibles desde un estado (incluye voltear el mazo y bajar de las bases). */
-    private fun siguientes(e: Estado): List<Estado> = buildList {
-        robar(e)?.let { add(it) }
+    /**
+     * Todas las jugadas posibles desde un estado, cada una con su resultado.
+     * Primero las de cartas y al final voltear el mazo (así la pista prefiere mover cartas).
+     */
+    private fun siguientes(e: Estado): List<Pair<Jugada, Estado>> = buildList {
         val origenes = buildList {
             add(Lugar.Descarte)
             repeat(4) { add(Lugar.Base(it)) }
@@ -198,43 +200,74 @@ object Reglas {
         for (o in origenes) {
             val cartas = cartasDe(e, o)
             if (cartas.isEmpty()) continue
-            mover(e, o, Lugar.Base(cartas[0].palo.ordinal))?.let { add(it) }
+            val base = Lugar.Base(cartas[0].palo.ordinal)
+            mover(e, o, base)?.let { add(Jugada(o, base) to it) }
             for (i in 0 until 7) {
                 // Pasar un Rey del fondo a otra columna vacía no cambia nada
                 if (o is Lugar.Columna && o.desde == 0 && e.columnas[i].isEmpty()) continue
-                mover(e, o, Lugar.Columna(i))?.let { add(it) }
+                val d = Lugar.Columna(i)
+                mover(e, o, d)?.let { add(Jugada(o, d) to it) }
             }
         }
+        robar(e)?.let { add(Jugada(Lugar.Mazo, Lugar.Mazo) to it) }
+    }
+
+    /** Resultado de buscar si se puede avanzar. */
+    sealed interface Busqueda {
+        /** Hay forma de avanzar; [primera] es el primer paso del camino más corto. */
+        data class Avance(val primera: Jugada) : Busqueda
+        /** Se revisó todo y no hay forma de avanzar. */
+        data object SinAvance : Busqueda
+        /** Eran demasiadas posiciones para revisarlas todas. */
+        data object NoSe : Busqueda
     }
 
     /**
-     * Revisa a fondo si ya no hay forma de avanzar: prueba todas las jugadas posibles
-     * (hasta un límite) buscando destapar una carta o subir más cartas a las bases.
-     * Solo responde true si lo revisó TODO y no encontró nada; si llega al límite,
-     * responde false para no dar una falsa alarma.
+     * Prueba todas las jugadas posibles (hasta un límite), a lo ancho, buscando
+     * destapar una carta o subir más cartas a las bases.
      */
-    fun sinJugadas(e: Estado, cancelado: () -> Boolean = { false }): Boolean {
-        if (e.ganado || e.sePuedeTerminar) return false
+    fun buscarAvance(e: Estado, cancelado: () -> Boolean = { false }): Busqueda {
         fun ocultas(s: Estado) = s.columnas.sumOf { c -> c.count { !it.bocaArriba } }
         fun enBases(s: Estado) = s.bases.sumOf { it.size }
         val ocultas0 = ocultas(e)
         val bases0 = enBases(e)
-        // Movimientos y tiempo no cuentan para comparar estados
+        // Movimientos y tiempo no cuentan para comparar posiciones
         fun llave(s: Estado) = s.copy(movimientos = 0, segundos = 0)
 
         val vistos = HashSet<Estado>()
-        val cola = ArrayDeque<Estado>()
+        // Cada posición recuerda cuál fue el primer paso para llegar a ella
+        val cola = ArrayDeque<Pair<Estado, Jugada?>>()
         vistos.add(llave(e))
-        cola.addLast(e)
+        cola.addLast(e to null)
         while (cola.isNotEmpty()) {
-            if (vistos.size > LIMITE_BUSQUEDA || cancelado()) return false
-            val s = cola.removeFirst()
-            for (n in siguientes(s)) {
-                if (ocultas(n) < ocultas0 || enBases(n) > bases0 || n.sePuedeTerminar) return false
-                if (vistos.add(llave(n))) cola.addLast(n)
+            if (vistos.size > LIMITE_BUSQUEDA || cancelado()) return Busqueda.NoSe
+            val (s, primera) = cola.removeFirst()
+            for ((jugada, n) in siguientes(s)) {
+                val paso = primera ?: jugada
+                if (ocultas(n) < ocultas0 || enBases(n) > bases0 || n.sePuedeTerminar) return Busqueda.Avance(paso)
+                if (vistos.add(llave(n))) cola.addLast(n to paso)
             }
         }
-        return true
+        return Busqueda.SinAvance
+    }
+
+    /**
+     * Revisa a fondo si ya no hay forma de avanzar. Solo responde true si lo revisó
+     * TODO y no encontró nada; si llega al límite, responde false para no dar falsa alarma.
+     */
+    fun sinJugadas(e: Estado, cancelado: () -> Boolean = { false }): Boolean {
+        if (e.ganado || e.sePuedeTerminar) return false
+        return buscarAvance(e, cancelado) == Busqueda.SinAvance
+    }
+
+    /** Pista lista: el primer paso del camino que sí avanza. Si no se pudo revisar todo, usa la rápida. */
+    fun pista(e: Estado, cancelado: () -> Boolean = { false }): Jugada? {
+        if (e.ganado) return null
+        return when (val b = buscarAvance(e, cancelado)) {
+            is Busqueda.Avance -> b.primera
+            Busqueda.SinAvance -> null
+            Busqueda.NoSe -> pistaRapida(e)
+        }
     }
 
     private const val LIMITE_BUSQUEDA = 15_000
@@ -333,7 +366,6 @@ class JuegoSolitario(
         guardarAhora()
     }
 
-    fun pedirPista() { pista = Reglas.pista(estado) }
 
     fun nueva(robar3: Boolean) {
         historial.clear()
