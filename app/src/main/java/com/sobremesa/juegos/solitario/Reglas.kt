@@ -189,7 +189,7 @@ object Reglas {
      * Todas las jugadas posibles desde un estado, cada una con su resultado.
      * Primero las de cartas y al final voltear el mazo (así la pista prefiere mover cartas).
      */
-    private fun siguientes(e: Estado): List<Pair<Jugada, Estado>> = buildList {
+    private fun siguientes(e: Estado, cache: CacheMazo): List<Pair<Jugada, Estado>> = buildList {
         val origenes = buildList {
             add(Lugar.Descarte)
             repeat(4) { add(Lugar.Base(it)) }
@@ -209,8 +209,34 @@ object Reglas {
                 mover(e, o, d)?.let { add(Jugada(o, d) to it) }
             }
         }
-        robar(e)?.let { add(Jugada(Lugar.Mazo, Lugar.Mazo) to it) }
+        // Cartas del mazo: en vez de contar cada vuelta como posición, se toma
+        // "puedo sacar esta carta" directo (la pista dice entonces "voltea el mazo")
+        for ((mazo, descarte) in vueltasDelMazo(e, cache)) {
+            val s = e.copy(mazo = mazo, descarte = descarte)
+            val c = descarte.last()
+            mover(s, Lugar.Descarte, Lugar.Base(c.palo.ordinal))?.let { add(Jugada(Lugar.Mazo, Lugar.Mazo) to it) }
+            for (i in 0 until 7) mover(s, Lugar.Descarte, Lugar.Columna(i))?.let { add(Jugada(Lugar.Mazo, Lugar.Mazo) to it) }
+        }
     }
+
+    /**
+     * Cada carta distinta que puede quedar arriba del descarte dándole vueltas al mazo,
+     * con cómo quedan el mazo y el descarte en ese momento. Se guarda para no repetirlo.
+     */
+    private fun vueltasDelMazo(e: Estado, cache: CacheMazo): List<Pair<List<Carta>, List<Carta>>> =
+        cache.getOrPut(e.mazo to e.descarte) {
+            val vistas = HashSet<Int>()
+            e.descarte.lastOrNull()?.let { vistas.add(it.id) } // esa ya se revisa como "descarte"
+            val res = ArrayList<Pair<List<Carta>, List<Carta>>>()
+            var s = e
+            repeat((e.mazo.size + e.descarte.size) * 2 + 2) {
+                s = robar(s) ?: return@getOrPut res
+                val arriba = s.descarte.lastOrNull() ?: return@repeat
+                if (vistas.add(arriba.id)) res.add(s.mazo to s.descarte)
+            }
+            res
+        }
+
 
     /** Resultado de buscar si se puede avanzar. */
     sealed interface Busqueda {
@@ -234,6 +260,7 @@ object Reglas {
         // Movimientos y tiempo no cuentan para comparar posiciones
         fun llave(s: Estado) = s.copy(movimientos = 0, segundos = 0)
 
+        val cache = CacheMazo()
         val vistos = HashSet<Estado>()
         // Cada posición recuerda cuál fue el primer paso para llegar a ella
         val cola = ArrayDeque<Pair<Estado, Jugada?>>()
@@ -242,7 +269,7 @@ object Reglas {
         while (cola.isNotEmpty()) {
             if (vistos.size > LIMITE_BUSQUEDA || cancelado()) return Busqueda.NoSe
             val (s, primera) = cola.removeFirst()
-            for ((jugada, n) in siguientes(s)) {
+            for ((jugada, n) in siguientes(s, cache)) {
                 val paso = primera ?: jugada
                 if (ocultas(n) < ocultas0 || enBases(n) > bases0 || n.sePuedeTerminar) return Busqueda.Avance(paso)
                 if (vistos.add(llave(n))) cola.addLast(n to paso)
@@ -270,7 +297,7 @@ object Reglas {
         }
     }
 
-    private const val LIMITE_BUSQUEDA = 15_000
+    private const val LIMITE_BUSQUEDA = 40_000
 
     /** Un paso de "terminar solo": sube una carta a su base. */
     fun pasoTerminar(e: Estado): Estado? {
@@ -383,3 +410,6 @@ class JuegoSolitario(
         if (segundos % 5 == 0) guardarAhora()
     }
 }
+
+/** Guarda las vueltas del mazo ya calculadas durante una búsqueda. */
+private typealias CacheMazo = HashMap<Pair<List<Carta>, List<Carta>>, List<Pair<List<Carta>, List<Carta>>>>
