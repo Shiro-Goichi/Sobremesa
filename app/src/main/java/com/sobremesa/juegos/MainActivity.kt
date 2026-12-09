@@ -23,6 +23,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.sobremesa.juegos.domino.DominoPantalla
+import com.sobremesa.juegos.domino.PrepararDomino
+import com.sobremesa.juegos.domino.ReglasDomino
 import com.sobremesa.juegos.solitario.Reglas
 import com.sobremesa.juegos.solitario.SolitarioPantalla
 import com.sobremesa.juegos.ui.AjustesPantalla
@@ -49,6 +52,8 @@ sealed interface Pantalla {
     data object Inicio : Pantalla
     data object PrepararSolitario : Pantalla
     data object Solitario : Pantalla
+    data object PrepararDomino : Pantalla
+    data object Domino : Pantalla
     data object Ajustes : Pantalla
     data object Historial : Pantalla
 }
@@ -64,7 +69,7 @@ fun SobremesaApp() {
     fun alInicio() { pila.clear(); pila.add(Pantalla.Inicio) }
 
     // En el juego, "atrás" abre la pausa (lo maneja la pantalla del juego)
-    BackHandler(enabled = pila.size > 1 && pila.last() != Pantalla.Solitario) { atras() }
+    BackHandler(enabled = pila.size > 1 && pila.last() != Pantalla.Solitario && pila.last() != Pantalla.Domino) { atras() }
 
     Box(Modifier.fillMaxSize().fondoMadera().systemBarsPadding()) {
         AnimatedContent(
@@ -77,6 +82,8 @@ fun SobremesaApp() {
                     prefs = prefs,
                     alAbrirSolitario = { ir(Pantalla.PrepararSolitario) },
                     alSeguirSolitario = { ir(Pantalla.Solitario) },
+                    alAbrirDomino = { ir(Pantalla.PrepararDomino) },
+                    alSeguirDomino = { ir(Pantalla.Domino) },
                     alAjustes = { ir(Pantalla.Ajustes) },
                     alHistorial = { ir(Pantalla.Historial) },
                 )
@@ -93,6 +100,19 @@ fun SobremesaApp() {
                     },
                 )
                 Pantalla.Solitario -> SolitarioPantalla(prefs = prefs, alSalir = ::alInicio)
+                Pantalla.PrepararDomino -> PrepararDomino(
+                    prefs = prefs,
+                    alAtras = ::atras,
+                    alJugar = { nueva ->
+                        if (nueva) {
+                            prefs.abandonarDomino()
+                            prefs.guardarDomino(ReglasDomino.nuevaPartida(prefs.modoDomino(), prefs.dominoNivel, prefs.dominoMeta))
+                        }
+                        pila.removeAt(pila.lastIndex)
+                        ir(Pantalla.Domino)
+                    },
+                )
+                Pantalla.Domino -> DominoPantalla(prefs = prefs, alSalir = ::alInicio)
                 Pantalla.Ajustes -> AjustesPantalla(prefs = prefs, alAtras = ::atras)
                 Pantalla.Historial -> HistorialPantalla(prefs = prefs, alAtras = ::atras)
             }

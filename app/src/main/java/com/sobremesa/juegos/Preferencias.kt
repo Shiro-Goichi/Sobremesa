@@ -6,6 +6,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.setValue
+import com.sobremesa.juegos.domino.EstadoDomino
+import com.sobremesa.juegos.domino.GuardadoDomino
+import com.sobremesa.juegos.domino.Modo
 import com.sobremesa.juegos.solitario.Estado
 import com.sobremesa.juegos.solitario.Guardado
 
@@ -47,7 +50,7 @@ class Preferencias(contexto: Context) {
     // ---------------- Historial (ganadas y perdidas) ----------------
 
     /** Juegos que llevan historial. */
-    val juegosConHistorial = listOf("solitario")
+    val juegosConHistorial = listOf("solitario", "domino")
     val historial = mutableStateMapOf<String, Estadisticas>().apply {
         juegosConHistorial.forEach { put(it, leerEst(it)) }
     }
@@ -90,6 +93,36 @@ class Preferencias(contexto: Context) {
         val p = partidaSolitario ?: return
         if (!p.ganado && p.movimientos > 0) registrarPerdida("solitario")
         guardarSolitario(null)
+    }
+
+    // ---------------- Dominó ----------------
+
+    var dominoModo by mutableIntStateOf(sp.getInt("domino_modo", 0))
+        private set
+    var dominoNivel by mutableIntStateOf(sp.getInt("domino_nivel", 1))
+        private set
+    var dominoMeta by mutableIntStateOf(sp.getInt("domino_meta", 100))
+        private set
+    var partidaDomino by mutableStateOf(sp.getString("domino", null)?.let(GuardadoDomino::deTexto))
+        private set
+
+    fun modoDomino() = if (dominoModo == 1) Modo.PAREJAS else Modo.UNO
+    fun cambiarDominoModo(v: Int) { dominoModo = v; sp.edit().putInt("domino_modo", v).apply() }
+    fun cambiarDominoNivel(v: Int) { dominoNivel = v; sp.edit().putInt("domino_nivel", v).apply() }
+    fun cambiarDominoMeta(v: Int) { dominoMeta = v; sp.edit().putInt("domino_meta", v).apply() }
+
+    fun guardarDomino(e: EstadoDomino?) {
+        partidaDomino = e
+        sp.edit().apply {
+            if (e == null) remove("domino") else putString("domino", GuardadoDomino.aTexto(e))
+        }.apply()
+    }
+
+    /** Dejar una partida de dominó empezada cuenta como perdida. */
+    fun abandonarDomino() {
+        val p = partidaDomino ?: return
+        if (p.ganadorPartida == null && (p.numMano > 1 || p.cadena.isNotEmpty())) registrarPerdida("domino")
+        guardarDomino(null)
     }
 
     /** Guarda la partida (o la borra si es null, por ejemplo al ganar). */

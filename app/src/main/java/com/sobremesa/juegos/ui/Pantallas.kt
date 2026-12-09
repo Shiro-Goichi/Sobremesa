@@ -62,7 +62,7 @@ private class InfoJuego(
 
 private val JUEGOS = listOf(
     InfoJuego("Solitario", "🃏", "Para ti solo", Color(0xFF2E8FD0), Color(0xFF1C5E94), Color(0xFF123F66), true),
-    InfoJuego("Dominó", "🁫", "Compu o 2 personas", Color(0xFF3A3A3A), Color(0xFF161616), Color.Black, false),
+    InfoJuego("Dominó", "🁫", "Compu o 2 personas", Color(0xFF3A3A3A), Color(0xFF161616), Color.Black, true),
     InfoJuego("Ajedrez", "♞", "Compu o 2 personas", Color(0xFFB07A4A), Color(0xFF7A4B2E), Color(0xFF3A200F), false),
     InfoJuego("Lotería", "🌵", "Arte propio", Color(0xFFE0559A), Color(0xFF9B2E6A), Color(0xFF5E1A40), false),
     InfoJuego("Baraja española", "🗡️", "Por decidir", Color(0xFFE8A33A), Color(0xFFB06A1A), Color(0xFF6A3E0E), false),
@@ -89,6 +89,8 @@ fun InicioPantalla(
     prefs: Preferencias,
     alAbrirSolitario: () -> Unit,
     alSeguirSolitario: () -> Unit,
+    alAbrirDomino: () -> Unit,
+    alSeguirDomino: () -> Unit,
     alAjustes: () -> Unit,
     alHistorial: () -> Unit,
 ) {
@@ -101,28 +103,21 @@ fun InicioPantalla(
         })
         MesitaDeInicio(TELAS[prefs.tela])
 
-        // Seguir la partida guardada
+        // Seguir las partidas guardadas
         prefs.partidaSolitario?.let { p ->
-            Boton3D(
-                onClick = alSeguirSolitario,
-                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 22.dp),
-                alineacion = Alignment.CenterStart,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("🃏", fontSize = 28.sp)
-                    Column {
-                        TextoBoton("Seguir jugando", 16)
-                        Text("Solitario · ${p.movimientos} movimientos · ${reloj(p.segundos)}", fontSize = 12.sp, color = Color.White.copy(alpha = 0.9f))
-                    }
-                }
-            }
+            BotonSeguir("🃏", "Solitario · ${p.movimientos} movimientos · ${reloj(p.segundos)}", alSeguirSolitario)
+        }
+        prefs.partidaDomino?.let { p ->
+            BotonSeguir("🁫", "Dominó · mano ${p.numMano} · ${p.puntos[0]} a ${p.puntos[1]}", alSeguirDomino)
         }
 
         // Estante con las cajas de los juegos, de dos en dos
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             JUEGOS.chunked(2).forEach { fila ->
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    fila.forEach { j -> CajaJuego(j, Modifier.weight(1f)) { if (j.nombre == "Solitario") alAbrirSolitario() } }
+                    fila.forEach { j -> CajaJuego(j, Modifier.weight(1f)) {
+                        when (j.nombre) { "Solitario" -> alAbrirSolitario(); "Dominó" -> alAbrirDomino() }
+                    } }
                 }
             }
         }
@@ -355,9 +350,10 @@ fun HistorialPantalla(prefs: Preferencias, alAtras: () -> Unit) {
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                TarjetaHistorial("🃏", "Solitario", prefs.estadisticas("solitario"))
+                TarjetaHistorial("🃏", "Solitario", prefs.estadisticas("solitario"), records = true)
+                TarjetaHistorial("🁫", "Dominó", prefs.estadisticas("domino"), records = false)
                 Text(
-                    "Los demás juegos aparecerán aquí cuando salgan.",
+                    "En dominó cuenta la partida completa, no cada mano. Los demás juegos aparecerán aquí cuando salgan.",
                     fontSize = 13.sp, color = Col.TextoTenue,
                 )
                 Text(
@@ -380,7 +376,7 @@ fun HistorialPantalla(prefs: Preferencias, alAtras: () -> Unit) {
 
 /** Tarjeta con los números de un juego. */
 @Composable
-private fun TarjetaHistorial(emoji: String, nombre: String, e: Estadisticas) {
+private fun TarjetaHistorial(emoji: String, nombre: String, e: Estadisticas, records: Boolean) {
     val forma = RoundedCornerShape(18.dp)
     Column(
         Modifier
@@ -404,7 +400,7 @@ private fun TarjetaHistorial(emoji: String, nombre: String, e: Estadisticas) {
                 Ficha("Perdidas", "${e.perdidas}", Color(0xFFFF9C8E), Modifier.weight(1f))
                 Ficha("Ganas el", "${e.porcentaje} %", Col.Oro, Modifier.weight(1f))
             }
-            if (e.ganadas > 0) {
+            if (records && e.ganadas > 0) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Ficha("Mejor tiempo", reloj(e.mejorTiempo), Col.Crema, Modifier.weight(1f))
                     Ficha("Menos movimientos", "${e.menosMovimientos}", Col.Crema, Modifier.weight(1f))
@@ -426,5 +422,23 @@ private fun Ficha(titulo: String, valor: String, color: Color, modifier: Modifie
     ) {
         Text(valor, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = color)
         Text(titulo, fontSize = 11.sp, color = Col.TextoTenue, textAlign = TextAlign.Center)
+    }
+}
+
+/** Botón grande para seguir una partida guardada. */
+@Composable
+private fun BotonSeguir(emoji: String, detalle: String, alTocar: () -> Unit) {
+    Boton3D(
+        onClick = alTocar,
+        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 18.dp),
+        alineacion = Alignment.CenterStart,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(emoji, fontSize = 28.sp)
+            Column {
+                TextoBoton("Seguir jugando", 16)
+                Text(detalle, fontSize = 12.sp, color = Color.White.copy(alpha = 0.9f))
+            }
+        }
     }
 }
