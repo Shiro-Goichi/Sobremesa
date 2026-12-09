@@ -11,3 +11,7 @@ keystore.properties
 APK/
 *.apk
 .claude/settings.local.json
+
+# Notas privadas del proyecto (no se suben)
+CLAUDE.md
+CONTEXTO.md
