@@ -2,7 +2,8 @@ package com.sobremesa.juegos.solitario
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -10,34 +11,39 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -67,8 +73,9 @@ fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
     val vibrador = LocalHapticFeedback.current
     val e = juego.estado
 
+    // Vibra solo cuando la jugada sí se hizo
     fun sentir(bien: Boolean) {
-        if (prefs.vibracion) vibrador.performHapticFeedback(if (bien) HapticFeedbackType.TextHandleMove else HapticFeedbackType.LongPress)
+        if (bien && prefs.vibracion) vibrador.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
     // "Atrás" abre la pausa
@@ -97,18 +104,9 @@ fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Barra("Solitario", izquierda = { BotonRedondo("⏸", "Pausa") { pausado = true } })
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("⏱ ${reloj(e.segundos)}", fontSize = 14.sp, color = Col.TextoSuave)
-                Row {
-                    Text("Movimientos ", fontSize = 14.sp, color = Col.TextoSuave)
-                    Text("${e.movimientos}", fontSize = 14.sp, color = Col.Oro, fontWeight = FontWeight.Bold)
-                }
-            }
+            Marcador(juego)
 
-            Mesa(juego, TELAS[prefs.tela], Modifier.weight(1f)) { sentir(it) }
+            Mesa(juego, TELAS[prefs.tela], Modifier.weight(1f), ::sentir)
 
             Text(
                 aviso ?: "",
@@ -139,7 +137,7 @@ fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
             e.ganado -> Letrero {
                 Text("🎉", fontSize = 48.sp)
                 Text("¡Ganaste!", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text("${e.movimientos} movimientos · ${reloj(e.segundos)}", fontSize = 15.sp, color = Col.TextoSuave)
+                Text("${e.movimientos} movimientos · ${reloj(juego.segundos)}", fontSize = 15.sp, color = Col.TextoSuave)
                 Spacer(Modifier.height(4.dp))
                 BotonPrincipal("Otra partida") { juego.nueva(prefs.robar3) }
                 BotonSecundario("Salir al inicio") { prefs.guardarSolitario(null); alSalir() }
@@ -162,6 +160,21 @@ fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
     }
 }
 
+/** Reloj y movimientos. Va aparte para que solo esto cambie cada segundo. */
+@Composable
+private fun Marcador(juego: JuegoSolitario) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text("⏱ ${reloj(juego.segundos)}", fontSize = 14.sp, color = Col.TextoSuave)
+        Row {
+            Text("Movimientos ", fontSize = 14.sp, color = Col.TextoSuave)
+            Text("${juego.estado.movimientos}", fontSize = 14.sp, color = Col.Oro, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
 /** Botón de herramienta con ícono arriba y texto abajo. */
 @Composable
 private fun Herramienta(icono: String, texto: String, modifier: Modifier, habilitado: Boolean = true, onClick: () -> Unit) {
@@ -171,9 +184,79 @@ private fun Herramienta(icono: String, texto: String, modifier: Modifier, habili
         rellenoInterno = PaddingValues(vertical = 6.dp),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(icono, fontSize = 20.sp, color = androidx.compose.ui.graphics.Color.White)
-            Text(texto, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White)
+            Text(icono, fontSize = 20.sp, color = Color.White)
+            Text(texto, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
         }
+    }
+}
+
+// ------------------------------- MESA -------------------------------
+
+/** Cartas que se están arrastrando y cuánto se han movido. */
+private class Arrastre(val origen: Lugar) {
+    var dx by mutableFloatStateOf(0f)
+    var dy by mutableFloatStateOf(0f)
+}
+
+/** Posición vertical de cada carta en una columna; se aprietan si no caben. */
+private fun posiciones(col: List<Carta>, alto: Dp, disponible: Dp): List<Dp> {
+    val pasoAbajo = alto * 0.16f
+    val pasoArriba = alto * 0.30f
+    val ocultas = col.count { !it.bocaArriba }
+    val largo = pasoAbajo * ocultas + pasoArriba * (col.size - ocultas - 1).coerceAtLeast(0) + alto
+    val factor = if (largo > disponible && col.size > 1) ((disponible - alto) / (largo - alto)).coerceIn(0.15f, 1f) else 1f
+    var y = 0.dp
+    return col.map { c ->
+        val actual = y
+        y += (if (c.bocaArriba) pasoArriba else pasoAbajo) * factor
+        actual
+    }
+}
+
+/**
+ * Medidas de la mesa en píxeles. Se usan las mismas para dibujar y para saber
+ * qué carta se tocó, así el toque siempre cae donde se ve.
+ */
+private class Geometria(
+    val ancho: Float, val alto: Float, val hueco: Float,
+    val yColumnas: Float, val abanico: Float, val ys: List<List<Float>>,
+) {
+    fun x(lugar: Int) = lugar * (ancho + hueco)
+    private fun lugarX(px: Float) = (px / (ancho + hueco)).toInt().coerceIn(0, 6)
+
+    /** Qué hay bajo el dedo (solo cosas que se pueden tocar o arrastrar). */
+    fun lugarEn(p: Offset, e: Estado): Lugar? {
+        val i = lugarX(p.x)
+        if (p.y < yColumnas) {
+            if (p.y > alto + hueco * 2) return null
+            return when (i) {
+                0 -> Lugar.Mazo
+                1, 2 -> if (e.descarte.isNotEmpty()) Lugar.Descarte else null
+                else -> if (e.bases[i - 3].isNotEmpty()) Lugar.Base(i - 3) else null
+            }
+        }
+        val col = e.columnas[i]
+        val y = p.y - yColumnas
+        for (j in col.indices.reversed()) {
+            if (y >= ys[i][j] && y <= ys[i][j] + alto) return if (col[j].bocaArriba) Lugar.Columna(i, j) else null
+        }
+        return null
+    }
+
+    /** Esquina de arriba a la izquierda de la carta que se arrastra. */
+    fun esquinaDe(o: Lugar, e: Estado): Offset = when (o) {
+        is Lugar.Columna -> Offset(x(o.i), yColumnas + ys[o.i][o.desde])
+        Lugar.Descarte -> Offset(x(1) + abanico * (minOf(e.descarte.size, if (e.robar3) 3 else 1) - 1), 0f)
+        is Lugar.Base -> Offset(x(3 + o.i), 0f)
+        Lugar.Mazo -> Offset.Zero
+    }
+
+    /** Dónde caen las cartas soltadas, según el centro de la carta arrastrada. */
+    fun destinoEn(centro: Offset, carta: Carta): Lugar? {
+        if (centro.x < 0 || centro.x > x(7)) return null
+        val i = lugarX(centro.x)
+        // Arriba: cualquier base sirve, la carta va a la de su palo
+        return if (centro.y < yColumnas) (if (i >= 3) Lugar.Base(carta.palo.ordinal) else null) else Lugar.Columna(i)
     }
 }
 
@@ -182,18 +265,13 @@ private fun Herramienta(icono: String, texto: String, modifier: Modifier, habili
 private fun Mesa(juego: JuegoSolitario, tela: Tela, modifier: Modifier, sentir: (Boolean) -> Unit) {
     val e = juego.estado
     val pista = juego.pista
-    fun tocar(o: Lugar) = sentir(juego.tocar(o))
+    var arrastre by remember { mutableStateOf<Arrastre?>(null) }
+    val sentirActual by rememberUpdatedState(sentir)
 
     Box(
         modifier
             .fillMaxWidth()
             .padding(horizontal = 6.dp)
-            // Un poco inclinada hacia atrás, como una mesa vista de frente
-            .graphicsLayer {
-                rotationX = 8f
-                transformOrigin = TransformOrigin(0.5f, 1f)
-                cameraDistance = 20f * density
-            }
             .shadow(14.dp, RoundedCornerShape(20.dp))
             .background(Col.MaderaClara, RoundedCornerShape(20.dp))
             .padding(7.dp)
@@ -204,78 +282,132 @@ private fun Mesa(juego: JuegoSolitario, tela: Tela, modifier: Modifier, sentir: 
             val hueco = 4.dp
             val ancho = (maxWidth - hueco * 6) / 7
             val alto = ancho * ALTO
+            val yColumnas = alto + 14.dp
+            val abanico = ancho * 0.3f
+            val ys = e.columnas.map { posiciones(it, alto, maxHeight - yColumnas) }
+            val geo = with(LocalDensity.current) {
+                Geometria(ancho.toPx(), alto.toPx(), hueco.toPx(), yColumnas.toPx(), abanico.toPx(), ys.map { l -> l.map { it.toPx() } })
+            }
+            val geoActual by rememberUpdatedState(geo)
+            val estadoActual by rememberUpdatedState(e)
+            val a = arrastre
 
-            Column {
-                // ---- Fila de arriba: mazo, descarte y bases ----
-                Row(horizontalArrangement = Arrangement.spacedBy(hueco)) {
-                    val pistaMazo = pista?.origen == Lugar.Mazo
-                    Box(Modifier.clickable(null, null) { sentir(juego.robar()) }) {
-                        if (e.mazo.isNotEmpty()) DorsoCarta(ancho, resaltada = pistaMazo)
-                        else Hueco(ancho, texto = if (e.descarte.isNotEmpty()) "↻" else "", resaltada = pistaMazo)
-                    }
-                    // Descarte en abanico (hasta 3 cartas)
-                    Box(Modifier.width(ancho * 2 + hueco)) {
-                        val visibles = e.descarte.takeLast(if (e.robar3) 3 else 1)
-                        if (visibles.isEmpty()) Hueco(ancho)
-                        visibles.forEachIndexed { k, c ->
-                            val arriba = k == visibles.lastIndex
-                            key(c.id) {
-                                CartaVista(
-                                    c, ancho,
-                                    Modifier
-                                        .offset(x = ancho * 0.3f * k)
-                                        .then(if (arriba) Modifier.clickable(null, null) { tocar(Lugar.Descarte) } else Modifier),
-                                    resaltada = arriba && pista?.origen == Lugar.Descarte,
-                                    voltearAlAparecer = true,
-                                )
+            // Aplica el movimiento del dedo a las cartas que se arrastran
+            fun Modifier.siArrastra(si: Boolean): Modifier =
+                if (si && a != null) zIndex(10f).graphicsLayer {
+                    translationX = a.dx
+                    translationY = a.dy
+                    shadowElevation = 18f
+                    shape = RoundedCornerShape(12)
+                } else this
+
+            fun xDp(i: Int) = (ancho + hueco) * i
+
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val abajo = awaitFirstDown()
+                            val g = geoActual
+                            val est = estadoActual
+                            val lugar = g.lugarEn(abajo.position, est)
+                            var movido = false
+                            var arr: Arrastre? = null
+                            try {
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val dedo = ev.changes.firstOrNull { it.id == abajo.id } ?: break
+                                    val delta = dedo.position - abajo.position
+                                    if (!dedo.pressed) {
+                                        if (arr != null) {
+                                            // Se soltó: se mueve si el lugar acepta las cartas
+                                            val cartas = Reglas.cartasDe(est, arr.origen)
+                                            val centro = g.esquinaDe(arr.origen, est) + delta + Offset(g.ancho / 2, g.alto / 2)
+                                            val destino = cartas.firstOrNull()?.let { g.destinoEn(centro, it) }
+                                            sentirActual(destino != null && juego.moverA(arr.origen, destino))
+                                        } else if (!movido) {
+                                            // Fue un toque
+                                            when (lugar) {
+                                                null -> {}
+                                                Lugar.Mazo -> sentirActual(juego.robar())
+                                                else -> lugar?.let { sentirActual(juego.tocar(it)) }
+                                            }
+                                        }
+                                        break
+                                    }
+                                    if (!movido && delta.getDistance() > viewConfiguration.touchSlop) {
+                                        movido = true
+                                        if (lugar != null && lugar != Lugar.Mazo) {
+                                            arr = Arrastre(lugar)
+                                            arrastre = arr
+                                        }
+                                    }
+                                    if (arr != null) {
+                                        arr.dx = delta.x
+                                        arr.dy = delta.y
+                                        dedo.consume()
+                                    }
+                                }
+                            } finally {
+                                arrastre = null
                             }
                         }
                     }
-                    // Bases, una por palo
-                    repeat(4) { i ->
-                        val base = e.bases[i]
-                        val res = pista?.origen == Lugar.Base(i) || pista?.destino == Lugar.Base(i)
-                        Box(Modifier.clickable(null, null) { if (base.isNotEmpty()) tocar(Lugar.Base(i)) }) {
-                            if (base.isEmpty()) Hueco(ancho, texto = Palo.entries[i].simbolo, resaltada = res)
-                            else key(base.last().id) { CartaVista(base.last(), ancho, resaltada = res) }
-                        }
+            ) {
+                // ---- Mazo ----
+                val pistaMazo = pista?.origen == Lugar.Mazo
+                if (e.mazo.isNotEmpty()) DorsoCarta(ancho, resaltada = pistaMazo)
+                else Hueco(ancho, texto = if (e.descarte.isNotEmpty()) "↻" else "", resaltada = pistaMazo)
+
+                // ---- Descarte en abanico ----
+                val visibles = e.descarte.takeLast(if (e.robar3) 3 else 2)
+                if (visibles.isEmpty()) Hueco(ancho, Modifier.offset(x = xDp(1)))
+                visibles.forEachIndexed { k, c ->
+                    val arriba = k == visibles.lastIndex
+                    // Con 1 carta, la de abajo queda escondida debajo (se ve al arrastrar la de arriba)
+                    val pos = if (e.robar3) k else 0
+                    key(c.id) {
+                        CartaVista(
+                            c, ancho,
+                            Modifier
+                                .offset(x = xDp(1) + abanico * pos)
+                                .siArrastra(arriba && a?.origen == Lugar.Descarte),
+                            resaltada = arriba && pista?.origen == Lugar.Descarte,
+                            voltearAlAparecer = true,
+                        )
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
+                // ---- Bases, una por palo ----
+                repeat(4) { i ->
+                    val base = e.bases[i]
+                    val res = pista?.origen == Lugar.Base(i) || pista?.destino == Lugar.Base(i)
+                    val x = xDp(3 + i)
+                    if (base.size < 2) Hueco(ancho, Modifier.offset(x = x), texto = Palo.entries[i].simbolo, resaltada = res && base.isEmpty())
+                    else key(base[base.size - 2].id) { CartaVista(base[base.size - 2], ancho, Modifier.offset(x = x)) }
+                    if (base.isNotEmpty()) key(base.last().id) {
+                        CartaVista(base.last(), ancho, Modifier.offset(x = x).siArrastra(a?.origen == Lugar.Base(i)), resaltada = res)
+                    }
+                }
 
                 // ---- Las 7 columnas ----
-                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                    val disponible = maxHeight
-                    Row(horizontalArrangement = Arrangement.spacedBy(hueco)) {
-                        e.columnas.forEachIndexed { i, col ->
-                            val pasoAbajo = alto * 0.16f
-                            val pasoArriba = alto * 0.30f
-                            val ocultas = col.count { !it.bocaArriba }
-                            val largo = pasoAbajo * ocultas + pasoArriba * (col.size - ocultas - 1).coerceAtLeast(0) + alto
-                            // Si la columna no cabe, se aprietan las cartas
-                            val factor = if (largo > disponible && col.size > 1) ((disponible - alto) / (largo - alto)).coerceIn(0.15f, 1f) else 1f
-
-                            Box(Modifier.width(ancho).fillMaxHeight()) {
-                                if (col.isEmpty()) Hueco(ancho, texto = "K", resaltada = pista?.destino == Lugar.Columna(i))
-                                var y = 0.dp
-                                col.forEachIndexed { j, c ->
-                                    val o = pista?.origen
-                                    val res = (o is Lugar.Columna && o.i == i && j >= o.desde) ||
-                                        (j == col.lastIndex && pista?.destino == Lugar.Columna(i))
-                                    val yCarta = y
-                                    key(c.id) {
-                                        CartaVista(
-                                            c, ancho,
-                                            Modifier
-                                                .offset(y = yCarta)
-                                                .then(if (c.bocaArriba) Modifier.clickable(null, null) { tocar(Lugar.Columna(i, j)) } else Modifier),
-                                            resaltada = res,
-                                        )
-                                    }
-                                    y += (if (c.bocaArriba) pasoArriba else pasoAbajo) * factor
-                                }
-                            }
+                e.columnas.forEachIndexed { i, col ->
+                    val x = xDp(i)
+                    if (col.isEmpty()) Hueco(ancho, Modifier.offset(x = x, y = yColumnas), texto = "K", resaltada = pista?.destino == Lugar.Columna(i))
+                    val o = pista?.origen
+                    val desdeArrastre = (a?.origen as? Lugar.Columna)?.takeIf { it.i == i }?.desde
+                    col.forEachIndexed { j, c ->
+                        val res = (o is Lugar.Columna && o.i == i && j >= o.desde) ||
+                            (j == col.lastIndex && pista?.destino == Lugar.Columna(i))
+                        key(c.id) {
+                            CartaVista(
+                                c, ancho,
+                                Modifier
+                                    .offset(x = x, y = yColumnas + ys[i][j])
+                                    .siArrastra(desdeArrastre != null && j >= desdeArrastre),
+                                resaltada = res,
+                            )
                         }
                     }
                 }

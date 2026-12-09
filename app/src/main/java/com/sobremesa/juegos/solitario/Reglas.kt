@@ -1,6 +1,7 @@
 package com.sobremesa.juegos.solitario
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.random.Random
@@ -225,14 +226,21 @@ object Guardado {
 
 // ------------------------------- PARTIDA -------------------------------
 
-/** Partida en curso: guarda el historial para deshacer y avisa para guardar. */
+/**
+ * Partida en curso: guarda el historial para deshacer y avisa para guardar.
+ * El reloj va aparte del estado para que la mesa no se redibuje cada segundo.
+ */
 class JuegoSolitario(inicial: Estado, private val guardar: (Estado?) -> Unit) {
     var estado by mutableStateOf(inicial)
+        private set
+    var segundos by mutableIntStateOf(inicial.segundos)
         private set
     var pista by mutableStateOf<Jugada?>(null)
     var puedeDeshacer by mutableStateOf(false)
         private set
     private val historial = ArrayDeque<Estado>()
+
+    private fun guardarAhora() = guardar(if (estado.ganado) null else estado.copy(segundos = segundos))
 
     private fun aplicar(nuevo: Estado?): Boolean {
         if (nuevo == null) return false
@@ -241,7 +249,7 @@ class JuegoSolitario(inicial: Estado, private val guardar: (Estado?) -> Unit) {
         estado = nuevo
         puedeDeshacer = true
         pista = null
-        guardar(if (nuevo.ganado) null else nuevo)
+        guardarAhora()
         return true
     }
 
@@ -253,15 +261,16 @@ class JuegoSolitario(inicial: Estado, private val guardar: (Estado?) -> Unit) {
         return aplicar(Reglas.mover(estado, o, d))
     }
 
+    /** Mueve a un lugar elegido (al soltar una carta arrastrada). */
+    fun moverA(o: Lugar, d: Lugar) = aplicar(Reglas.mover(estado, o, d))
+
     fun pasoTerminar() = aplicar(Reglas.pasoTerminar(estado))
 
     fun deshacer() {
-        val antes = historial.removeLastOrNull() ?: return
-        // El reloj sigue corriendo aunque se deshaga
-        estado = antes.copy(segundos = estado.segundos)
+        estado = historial.removeLastOrNull() ?: return
         puedeDeshacer = historial.isNotEmpty()
         pista = null
-        guardar(estado)
+        guardarAhora()
     }
 
     fun pedirPista() { pista = Reglas.pista(estado) }
@@ -271,13 +280,14 @@ class JuegoSolitario(inicial: Estado, private val guardar: (Estado?) -> Unit) {
         puedeDeshacer = false
         pista = null
         estado = Reglas.nueva(robar3)
-        guardar(estado)
+        segundos = 0
+        guardarAhora()
     }
 
     /** Suma un segundo al reloj; guarda cada 5 segundos. */
     fun tick() {
         if (estado.ganado) return
-        estado = estado.copy(segundos = estado.segundos + 1)
-        if (estado.segundos % 5 == 0) guardar(estado)
+        segundos++
+        if (segundos % 5 == 0) guardarAhora()
     }
 }
