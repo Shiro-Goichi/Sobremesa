@@ -185,23 +185,59 @@ object Reglas {
         return null
     }
 
+    /** Todas las jugadas posibles desde un estado (incluye voltear el mazo y bajar de las bases). */
+    private fun siguientes(e: Estado): List<Estado> = buildList {
+        robar(e)?.let { add(it) }
+        val origenes = buildList {
+            add(Lugar.Descarte)
+            repeat(4) { add(Lugar.Base(it)) }
+            e.columnas.forEachIndexed { i, c ->
+                c.indices.filter { c[it].bocaArriba }.forEach { j -> add(Lugar.Columna(i, j)) }
+            }
+        }
+        for (o in origenes) {
+            val cartas = cartasDe(e, o)
+            if (cartas.isEmpty()) continue
+            mover(e, o, Lugar.Base(cartas[0].palo.ordinal))?.let { add(it) }
+            for (i in 0 until 7) {
+                // Pasar un Rey del fondo a otra columna vacía no cambia nada
+                if (o is Lugar.Columna && o.desde == 0 && e.columnas[i].isEmpty()) continue
+                mover(e, o, Lugar.Columna(i))?.let { add(it) }
+            }
+        }
+    }
+
     /**
-     * Revisa si ya no queda nada útil por hacer, ni pasando todo el mazo.
-     * (Es una revisión práctica: no prueba todas las combinaciones posibles.)
+     * Revisa a fondo si ya no hay forma de avanzar: prueba todas las jugadas posibles
+     * (hasta un límite) buscando destapar una carta o subir más cartas a las bases.
+     * Solo responde true si lo revisó TODO y no encontró nada; si llega al límite,
+     * responde false para no dar una falsa alarma.
      */
-    fun sinJugadas(e: Estado): Boolean {
+    fun sinJugadas(e: Estado, cancelado: () -> Boolean = { false }): Boolean {
         if (e.ganado || e.sePuedeTerminar) return false
-        val p = pista(e)
-        if (p != null && p.origen != Lugar.Mazo) return false
-        if (e.mazo.isEmpty() && e.descarte.isEmpty()) return true
-        // Voltea todo el mazo (dos vueltas) buscando una carta que sirva
-        var s = e
-        repeat((e.mazo.size + e.descarte.size) * 2 + 2) {
-            s = robar(s) ?: return true
-            if (s.descarte.isNotEmpty() && destinoAuto(s, Lugar.Descarte) != null) return false
+        fun ocultas(s: Estado) = s.columnas.sumOf { c -> c.count { !it.bocaArriba } }
+        fun enBases(s: Estado) = s.bases.sumOf { it.size }
+        val ocultas0 = ocultas(e)
+        val bases0 = enBases(e)
+        // Movimientos y tiempo no cuentan para comparar estados
+        fun llave(s: Estado) = s.copy(movimientos = 0, segundos = 0)
+
+        val vistos = HashSet<Estado>()
+        val cola = ArrayDeque<Estado>()
+        vistos.add(llave(e))
+        cola.addLast(e)
+        while (cola.isNotEmpty()) {
+            if (vistos.size > LIMITE_BUSQUEDA || cancelado()) return false
+            val s = cola.removeFirst()
+            for (n in siguientes(s)) {
+                if (ocultas(n) < ocultas0 || enBases(n) > bases0 || n.sePuedeTerminar) return false
+                if (vistos.add(llave(n))) cola.addLast(n)
+            }
         }
         return true
     }
+
+    private const val LIMITE_BUSQUEDA = 15_000
 
     /** Un paso de "terminar solo": sube una carta a su base. */
     fun pasoTerminar(e: Estado): Estado? {

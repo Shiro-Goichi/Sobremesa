@@ -59,7 +59,10 @@ import com.sobremesa.juegos.ui.TELAS
 import com.sobremesa.juegos.ui.Tela
 import com.sobremesa.juegos.ui.fieltro
 import com.sobremesa.juegos.ui.reloj
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
@@ -76,8 +79,13 @@ fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
     var aviso by remember { mutableStateOf<String?>(null) }
     val vibrador = LocalHapticFeedback.current
     val e = juego.estado
-    // Revisa si ya no quedan jugadas (después de cada movimiento)
-    val atorado = remember(e) { Reglas.sinJugadas(e) }
+    // Revisa en segundo plano si ya no hay forma de avanzar (después de cada movimiento)
+    var atoradoEn by remember { mutableStateOf<Estado?>(null) }
+    LaunchedEffect(e) {
+        val sin = withContext(Dispatchers.Default) { Reglas.sinJugadas(e) { !isActive } }
+        if (sin) atoradoEn = e
+    }
+    val atorado = atoradoEn === e
     var avisoCerradoEn by remember { mutableStateOf<Estado?>(null) }
     fun otraPartida() {
         prefs.abandonarSolitario()
@@ -171,7 +179,7 @@ fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                 Text("😕", fontSize = 44.sp)
                 Text("Ya no quedan jugadas", fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Text(
-                    "Revisamos el mazo completo y ninguna carta se puede mover. Si empiezas otra, esta cuenta como perdida.",
+                    "Revisamos todas las jugadas posibles y ninguna te deja destapar una carta ni subir otra a las bases. Si empiezas otra, esta cuenta como perdida.",
                     fontSize = 14.sp, color = Col.TextoSuave, textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(4.dp))
