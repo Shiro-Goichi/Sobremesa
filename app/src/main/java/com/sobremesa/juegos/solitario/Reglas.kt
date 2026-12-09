@@ -185,6 +185,24 @@ object Reglas {
         return null
     }
 
+    /**
+     * Revisa si ya no queda nada útil por hacer, ni pasando todo el mazo.
+     * (Es una revisión práctica: no prueba todas las combinaciones posibles.)
+     */
+    fun sinJugadas(e: Estado): Boolean {
+        if (e.ganado || e.sePuedeTerminar) return false
+        val p = pista(e)
+        if (p != null && p.origen != Lugar.Mazo) return false
+        if (e.mazo.isEmpty() && e.descarte.isEmpty()) return true
+        // Voltea todo el mazo (dos vueltas) buscando una carta que sirva
+        var s = e
+        repeat((e.mazo.size + e.descarte.size) * 2 + 2) {
+            s = robar(s) ?: return true
+            if (s.descarte.isNotEmpty() && destinoAuto(s, Lugar.Descarte) != null) return false
+        }
+        return true
+    }
+
     /** Un paso de "terminar solo": sube una carta a su base. */
     fun pasoTerminar(e: Estado): Estado? {
         // Primero la carta más baja, para que suban en orden
@@ -230,7 +248,12 @@ object Guardado {
  * Partida en curso: guarda el historial para deshacer y avisa para guardar.
  * El reloj va aparte del estado para que la mesa no se redibuje cada segundo.
  */
-class JuegoSolitario(inicial: Estado, private val guardar: (Estado?) -> Unit) {
+class JuegoSolitario(
+    inicial: Estado,
+    private val guardar: (Estado?) -> Unit,
+    /** Avisa cuando se gana: segundos y movimientos. */
+    private val alGanar: (Int, Int) -> Unit = { _, _ -> },
+) {
     var estado by mutableStateOf(inicial)
         private set
     var segundos by mutableIntStateOf(inicial.segundos)
@@ -249,6 +272,7 @@ class JuegoSolitario(inicial: Estado, private val guardar: (Estado?) -> Unit) {
         estado = nuevo
         puedeDeshacer = true
         pista = null
+        if (nuevo.ganado) alGanar(segundos, nuevo.movimientos)
         guardarAhora()
         return true
     }

@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sobremesa.juegos.BuildConfig
+import com.sobremesa.juegos.Estadisticas
 import com.sobremesa.juegos.Preferencias
 import com.sobremesa.juegos.solitario.Carta
 import com.sobremesa.juegos.solitario.CartaVista
@@ -89,9 +90,15 @@ fun InicioPantalla(
     alAbrirSolitario: () -> Unit,
     alSeguirSolitario: () -> Unit,
     alAjustes: () -> Unit,
+    alHistorial: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Barra("Sobremesa", grande = true, derecha = { BotonRedondo("⚙️", "Ajustes", alAjustes) })
+        Barra("Sobremesa", grande = true, derecha = {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BotonRedondo("📊", "Historial", alHistorial)
+                BotonRedondo("⚙️", "Ajustes", alAjustes)
+            }
+        })
         MesitaDeInicio(TELAS[prefs.tela])
 
         // Seguir la partida guardada
@@ -236,6 +243,13 @@ fun PrepararSolitario(prefs: Preferencias, alAtras: () -> Unit, alJugar: (nueva:
                     "En las columnas se ponen de mayor a menor, alternando rojo y negro.",
                 fontSize = 14.sp, color = Col.TextoSuave, lineHeight = 20.sp,
             )
+            val est = prefs.estadisticas("solitario")
+            if (est.jugadas > 0) {
+                Text(
+                    "🏆 Ganadas ${est.ganadas} · Perdidas ${est.perdidas} · ${est.porcentaje} %",
+                    Modifier.padding(top = 10.dp), fontSize = 13.sp, color = Col.Oro, fontWeight = FontWeight.SemiBold,
+                )
+            }
             Text("Voltear del mazo", Modifier.padding(top = 16.dp, bottom = 8.dp), fontSize = 13.sp, color = Col.TextoTenue, fontWeight = FontWeight.SemiBold)
             Selector(listOf("1 carta (fácil)", "3 cartas (difícil)"), if (prefs.robar3) 1 else 0) { prefs.cambiarRobar3(it == 1) }
 
@@ -326,5 +340,91 @@ private fun Pastilla(texto: String, control: @Composable () -> Unit) {
     ) {
         Text(texto, Modifier.weight(1f), fontSize = 15.sp, color = Col.Crema)
         control()
+    }
+}
+
+// ------------------------------- HISTORIAL -------------------------------
+
+@Composable
+fun HistorialPantalla(prefs: Preferencias, alAtras: () -> Unit) {
+    var confirmarBorrar by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Barra("Historial", izquierda = { BotonRedondo("←", "Atrás", alAtras) })
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                TarjetaHistorial("🃏", "Solitario", prefs.estadisticas("solitario"))
+                Text(
+                    "Los demás juegos aparecerán aquí cuando salgan.",
+                    fontSize = 13.sp, color = Col.TextoTenue,
+                )
+                Text(
+                    "Una partida cuenta como perdida si empiezas otra sin haberla ganado.",
+                    fontSize = 13.sp, color = Col.TextoTenue,
+                )
+                Spacer(Modifier.height(8.dp))
+                BotonSecundario("Borrar historial") { confirmarBorrar = true }
+            }
+        }
+        if (confirmarBorrar) Letrero(onFuera = { confirmarBorrar = false }) {
+            Text("¿Borrar el historial?", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            Text("Se borran las ganadas, perdidas y récords.", fontSize = 14.sp, color = Col.TextoSuave, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(4.dp))
+            BotonPrincipal("Sí, borrar") { prefs.borrarHistorial(); confirmarBorrar = false }
+            BotonSecundario("No") { confirmarBorrar = false }
+        }
+    }
+}
+
+/** Tarjeta con los números de un juego. */
+@Composable
+private fun TarjetaHistorial(emoji: String, nombre: String, e: Estadisticas) {
+    val forma = RoundedCornerShape(18.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .shadow(10.dp, forma)
+            .clip(forma)
+            .background(Color.Black.copy(alpha = 0.25f))
+            .border(1.dp, Color.White.copy(alpha = 0.12f), forma)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(emoji, fontSize = 28.sp)
+            Text(nombre, fontSize = 19.sp, fontWeight = FontWeight.Bold, style = SombraTexto)
+        }
+        if (e.jugadas == 0) {
+            Text("Todavía no hay partidas terminadas.", fontSize = 14.sp, color = Col.TextoSuave)
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Ficha("Ganadas", "${e.ganadas}", Color(0xFF8EE4A8), Modifier.weight(1f))
+                Ficha("Perdidas", "${e.perdidas}", Color(0xFFFF9C8E), Modifier.weight(1f))
+                Ficha("Ganas el", "${e.porcentaje} %", Col.Oro, Modifier.weight(1f))
+            }
+            if (e.ganadas > 0) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Ficha("Mejor tiempo", reloj(e.mejorTiempo), Col.Crema, Modifier.weight(1f))
+                    Ficha("Menos movimientos", "${e.menosMovimientos}", Col.Crema, Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+/** Un número grande con su nombre abajo. */
+@Composable
+private fun Ficha(titulo: String, valor: String, color: Color, modifier: Modifier) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Col.MaderaCanto.copy(alpha = 0.7f))
+            .padding(vertical = 10.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(valor, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = color)
+        Text(titulo, fontSize = 11.sp, color = Col.TextoTenue, textAlign = TextAlign.Center)
     }
 }

@@ -64,7 +64,11 @@ import kotlinx.coroutines.delay
 @Composable
 fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
     val juego = remember {
-        JuegoSolitario(prefs.partidaSolitario ?: Reglas.nueva(prefs.robar3), prefs::guardarSolitario)
+        JuegoSolitario(
+            prefs.partidaSolitario ?: Reglas.nueva(prefs.robar3),
+            guardar = prefs::guardarSolitario,
+            alGanar = { s, m -> prefs.registrarGanada("solitario", s, m) },
+        )
     }
     var pausado by remember { mutableStateOf(false) }
     var confirmarNueva by remember { mutableStateOf(false) }
@@ -72,6 +76,13 @@ fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
     var aviso by remember { mutableStateOf<String?>(null) }
     val vibrador = LocalHapticFeedback.current
     val e = juego.estado
+    // Revisa si ya no quedan jugadas (después de cada movimiento)
+    val atorado = remember(e) { Reglas.sinJugadas(e) }
+    var avisoCerradoEn by remember { mutableStateOf<Estado?>(null) }
+    fun otraPartida() {
+        prefs.abandonarSolitario()
+        juego.nueva(prefs.robar3)
+    }
 
     // Vibra solo cuando la jugada sí se hizo
     fun sentir(bien: Boolean) {
@@ -146,7 +157,7 @@ fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                 Text("¿Empezar otra partida?", fontSize = 21.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Text("Se pierde la partida de ahora.", fontSize = 14.sp, color = Col.TextoSuave)
                 Spacer(Modifier.height(4.dp))
-                BotonPrincipal("Sí, otra") { confirmarNueva = false; juego.nueva(prefs.robar3) }
+                BotonPrincipal("Sí, otra") { confirmarNueva = false; otraPartida() }
                 BotonSecundario("No, seguir") { confirmarNueva = false }
             }
             pausado -> Letrero(onFuera = { pausado = false }) {
@@ -155,6 +166,18 @@ fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                 Spacer(Modifier.height(4.dp))
                 BotonPrincipal("Seguir jugando") { pausado = false }
                 BotonSecundario("Salir al inicio") { alSalir() }
+            }
+            atorado && !terminando && avisoCerradoEn !== e -> Letrero(onFuera = { avisoCerradoEn = e }) {
+                Text("😕", fontSize = 44.sp)
+                Text("Ya no quedan jugadas", fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text(
+                    "Revisamos el mazo completo y ninguna carta se puede mover. Si empiezas otra, esta cuenta como perdida.",
+                    fontSize = 14.sp, color = Col.TextoSuave, textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(4.dp))
+                BotonPrincipal("Partida nueva") { otraPartida() }
+                if (juego.puedeDeshacer) BotonSecundario("Deshacer") { juego.deshacer() }
+                BotonSecundario("Ver la mesa") { avisoCerradoEn = e }
             }
         }
     }

@@ -27,6 +27,7 @@ import com.sobremesa.juegos.solitario.Reglas
 import com.sobremesa.juegos.solitario.SolitarioPantalla
 import com.sobremesa.juegos.ui.AjustesPantalla
 import com.sobremesa.juegos.ui.Col
+import com.sobremesa.juegos.ui.HistorialPantalla
 import com.sobremesa.juegos.ui.InicioPantalla
 import com.sobremesa.juegos.ui.PrepararSolitario
 import com.sobremesa.juegos.ui.fondoMadera
@@ -49,6 +50,7 @@ sealed interface Pantalla {
     data object PrepararSolitario : Pantalla
     data object Solitario : Pantalla
     data object Ajustes : Pantalla
+    data object Historial : Pantalla
 }
 
 @Composable
@@ -76,18 +78,23 @@ fun SobremesaApp() {
                     alAbrirSolitario = { ir(Pantalla.PrepararSolitario) },
                     alSeguirSolitario = { ir(Pantalla.Solitario) },
                     alAjustes = { ir(Pantalla.Ajustes) },
+                    alHistorial = { ir(Pantalla.Historial) },
                 )
                 Pantalla.PrepararSolitario -> PrepararSolitario(
                     prefs = prefs,
                     alAtras = ::atras,
                     alJugar = { nueva ->
-                        if (nueva) prefs.guardarSolitario(Reglas.nueva(prefs.robar3))
+                        if (nueva) {
+                            prefs.abandonarSolitario()
+                            prefs.guardarSolitario(Reglas.nueva(prefs.robar3))
+                        }
                         pila.removeAt(pila.lastIndex)
                         ir(Pantalla.Solitario)
                     },
                 )
                 Pantalla.Solitario -> SolitarioPantalla(prefs = prefs, alSalir = ::alInicio)
                 Pantalla.Ajustes -> AjustesPantalla(prefs = prefs, alAtras = ::atras)
+                Pantalla.Historial -> HistorialPantalla(prefs = prefs, alAtras = ::atras)
             }
         }
     }
