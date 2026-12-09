@@ -1,0 +1,94 @@
+package com.sobremesa.juegos
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.sobremesa.juegos.solitario.Reglas
+import com.sobremesa.juegos.solitario.SolitarioPantalla
+import com.sobremesa.juegos.ui.AjustesPantalla
+import com.sobremesa.juegos.ui.Col
+import com.sobremesa.juegos.ui.InicioPantalla
+import com.sobremesa.juegos.ui.PrepararSolitario
+import com.sobremesa.juegos.ui.fondoMadera
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(primary = Col.Coral, background = Col.MaderaOscura)) {
+                CompositionLocalProvider(LocalContentColor provides Col.Crema) { SobremesaApp() }
+            }
+        }
+    }
+}
+
+/** Pantallas de la app. */
+sealed interface Pantalla {
+    data object Inicio : Pantalla
+    data object PrepararSolitario : Pantalla
+    data object Solitario : Pantalla
+    data object Ajustes : Pantalla
+}
+
+@Composable
+fun SobremesaApp() {
+    val contexto = LocalContext.current
+    val prefs = remember { Preferencias(contexto.applicationContext) }
+    // Pila de pantallas: la última es la que se ve
+    val pila = remember { mutableStateListOf<Pantalla>(Pantalla.Inicio) }
+    fun ir(p: Pantalla) { pila.add(p) }
+    fun atras() { if (pila.size > 1) pila.removeAt(pila.lastIndex) }
+    fun alInicio() { pila.clear(); pila.add(Pantalla.Inicio) }
+
+    // En el juego, "atrás" abre la pausa (lo maneja la pantalla del juego)
+    BackHandler(enabled = pila.size > 1 && pila.last() != Pantalla.Solitario) { atras() }
+
+    Box(Modifier.fillMaxSize().fondoMadera().systemBarsPadding()) {
+        AnimatedContent(
+            targetState = pila.last(),
+            transitionSpec = { (fadeIn(tween(250)) + scaleIn(tween(250), 0.97f)) togetherWith fadeOut(tween(150)) },
+            label = "pantallas",
+        ) { p ->
+            when (p) {
+                Pantalla.Inicio -> InicioPantalla(
+                    prefs = prefs,
+                    alAbrirSolitario = { ir(Pantalla.PrepararSolitario) },
+                    alSeguirSolitario = { ir(Pantalla.Solitario) },
+                    alAjustes = { ir(Pantalla.Ajustes) },
+                )
+                Pantalla.PrepararSolitario -> PrepararSolitario(
+                    prefs = prefs,
+                    alAtras = ::atras,
+                    alJugar = { nueva ->
+                        if (nueva) prefs.guardarSolitario(Reglas.nueva(prefs.robar3))
+                        pila.removeAt(pila.lastIndex)
+                        ir(Pantalla.Solitario)
+                    },
+                )
+                Pantalla.Solitario -> SolitarioPantalla(prefs = prefs, alSalir = ::alInicio)
+                Pantalla.Ajustes -> AjustesPantalla(prefs = prefs, alAtras = ::atras)
+            }
+        }
+    }
+}

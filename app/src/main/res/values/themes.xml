@@ -1,0 +1,9 @@
+<resources>
+    <style name="Tema.Sobremesa" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/madera</item>
+    </style>
+    <color name="madera">#FF4A2A18</color>
+    <color name="ic_fondo">#FF1F6B4E</color>
+</resources>
