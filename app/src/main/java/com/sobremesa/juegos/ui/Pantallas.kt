@@ -102,6 +102,7 @@ fun InicioPantalla(
             }
         })
         MesitaDeInicio(TELAS[prefs.tela])
+        AvisoActualizacion(Modifier.padding(start = 14.dp, end = 14.dp, top = 18.dp))
 
         // Seguir las partidas guardadas
         prefs.partidaSolitario?.let { p ->
@@ -307,6 +308,10 @@ fun AjustesPantalla(prefs: Preferencias, alAtras: () -> Unit) {
                 }
             }
 
+            if (com.sobremesa.juegos.Actualizador.activo) {
+                Text("Actualizaciones", Modifier.padding(top = 14.dp), fontSize = 13.sp, color = Col.TextoTenue, fontWeight = FontWeight.SemiBold)
+                AvisoActualizacion(siempre = true)
+            }
             Text("Apoya Sobremesa", Modifier.padding(top = 14.dp), fontSize = 13.sp, color = Col.TextoTenue, fontWeight = FontWeight.SemiBold)
             Text(
                 "Sobremesa es gratis, sin anuncios y no junta tus datos. " +

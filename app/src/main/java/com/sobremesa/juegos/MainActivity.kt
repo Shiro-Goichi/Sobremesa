@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -69,6 +70,9 @@ fun SobremesaApp() {
     fun alInicio() { pila.clear(); pila.add(Pantalla.Inicio) }
 
     // En el juego, "atrás" abre la pausa (lo maneja la pantalla del juego)
+    // Al abrir la app, la versión de prueba revisa si hay una nueva
+    LaunchedEffect(Unit) { if (Actualizador.activo) Actualizador.buscar() }
+
     BackHandler(enabled = pila.size > 1 && pila.last() != Pantalla.Solitario && pila.last() != Pantalla.Domino) { atras() }
 
     Box(Modifier.fillMaxSize().fondoMadera().systemBarsPadding()) {
