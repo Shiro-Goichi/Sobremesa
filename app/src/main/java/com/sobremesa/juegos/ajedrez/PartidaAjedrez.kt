@@ -81,7 +81,8 @@ class JuegoAjedrez(
     }
 
     fun jugar(m: Mov) {
-        if (terminada) return
+        // Candado: nunca se acepta una jugada que no sea legal en la posición actual
+        if (terminada || m !in ReglasAjedrez.legales(pos)) return
         val antes = pos
         val nueva = ReglasAjedrez.hacer(antes, m)
         notas = notas + ReglasAjedrez.notacion(antes, m)

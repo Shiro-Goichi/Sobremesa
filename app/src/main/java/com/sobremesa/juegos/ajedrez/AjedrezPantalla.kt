@@ -261,11 +261,14 @@ fun AjedrezPantalla(prefs: Preferencias, alSalir: () -> Unit) {
         pista = null
         coronando = null
         if (prefs.vibracion) vibrador.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        if (!contraCompu && partida.girar && !juego.terminada) pasarTelefono = true
+        val p = juego.partida
+        if (p.modo == DOS_JUGADORES && p.girar && !juego.terminada) pasarTelefono = true
     }
 
     fun tocar(c: Int) {
         if (!juego.turnoPersona || pausado) return
+        // Siempre la posición de ahora (no la que había cuando se dibujó el tablero)
+        val pos = juego.pos
         val sel = elegida
         if (sel != null) {
             val ms = ReglasAjedrez.legales(pos).filter { it.de == sel && it.a == c }

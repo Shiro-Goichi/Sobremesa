@@ -152,6 +152,19 @@ class AjedrezTest {
     }
 
     @Test
+    fun noAceptaJugadasIlegales() {
+        val juego = JuegoAjedrez(PartidaAjedrez(DOS_JUGADORES), {}, {})
+        // La torre de a1 no puede comerse a su propio caballo de b1
+        juego.jugar(Mov(56, 57))
+        assertEquals(0, juego.partida.movs.size)
+        // Después de otra partida, la posición es la nueva
+        juego.jugar(ReglasAjedrez.legales(juego.pos).first { it.de == 57 })
+        juego.otra()
+        juego.jugar(Mov(56, 57))
+        assertEquals(0, juego.partida.movs.size)
+    }
+
+    @Test
     fun deshacerContraLaCompu() {
         val juego = JuegoAjedrez(PartidaAjedrez(CONTRA_COMPU, 0, true), {}, {})
         val e4 = ReglasAjedrez.legales(juego.pos).first { it.de == 52 && it.a == 36 }
