@@ -275,4 +275,61 @@ class AperturasTest {
         val p = fen("6k1/5ppp/8/8/8/8/8/R5K1 w - -")
         assertEquals(Mov(Ayuda.casilla("a1"), Ayuda.casilla("a8")), CompuAjedrez.pista(p))
     }
+
+    /** Historial donde la posición [q] ya salió [veces] veces. */
+    private fun vista(p: Pos, q: Pos, veces: Int) = List(veces) { q } + p
+
+    @Test
+    fun laCompuNoRepiteSiVaGanando() {
+        // Blancas con dama de más: se marca como ya vista la jugada que la compu quería, una y otra vez
+        val p = fen("4k3/pp3ppp/8/8/8/8/PP1Q1PPP/4K3 w - -", medio = 10)
+        for (nivel in 1..2) {
+            val quiere = ReglasAjedrez.hacer(p, CompuAjedrez.elegir(p, nivel, Random(1))!!)
+            for (veces in 1..2) {
+                val m = CompuAjedrez.elegir(p, nivel, Random(1), vista(p, quiere, veces))!!
+                assertTrue("nivel $nivel repitió", ReglasAjedrez.hacer(p, m).clave != quiere.clave)
+            }
+        }
+    }
+
+    @Test
+    fun laCompuNoDejaQueElRivalRepitaSiVaGanando() {
+        val p = fen("4k3/pp3ppp/8/8/8/8/PP1Q1PPP/4K3 w - -", medio = 10)
+        val q = ReglasAjedrez.hacer(p, CompuAjedrez.elegir(p, 2)!!)
+        // Cualquier respuesta del rey a esa jugada ya salió 2 veces: el rival podría hacer tablas
+        val respuestas = ReglasAjedrez.legales(q).map { ReglasAjedrez.hacer(q, it) }
+        val m = CompuAjedrez.elegir(p, 2, historia = respuestas + respuestas + p)!!
+        assertTrue(ReglasAjedrez.hacer(p, m).clave != q.clave)
+    }
+
+    @Test
+    fun laCompuBuscaRepetirSiVaPerdiendo() {
+        val p = fen("4k3/8/8/8/8/8/3Q4/4K3 b - -", medio = 10)
+        val m = ReglasAjedrez.legales(p).first()
+        for (nivel in 1..2) assertEquals("nivel $nivel", m, CompuAjedrez.elegir(p, nivel, Random(1), vista(p, ReglasAjedrez.hacer(p, m), 2)))
+    }
+
+    /** Juega hasta el final: difícil contra medio. */
+    private fun rematar(inicio: Pos): Final? {
+        val l = mutableListOf(inicio)
+        repeat(220) { i ->
+            val p = l.last()
+            ReglasAjedrez.final(p, l.map { it.clave })?.let { println("termina en $i: $it, inicio ${inicio.clave.hashCode()} ${if (inicio.t.any { kotlin.math.abs(it) == DAMA }) "dama" else "torre"}"); return it }
+            l += ReglasAjedrez.hacer(p, CompuAjedrez.elegir(p, if (p.blancas == inicio.blancas) 2 else 1, Random(i), l)!!)
+        }
+        return null
+    }
+
+    @Test
+    fun laCompuDificilRemataConDama() {
+        for (f in listOf("8/8/8/3k4/8/8/8/Q3K3", "8/8/4k3/8/8/8/8/K6Q", "8/2k5/8/8/8/8/6K1/3Q4"))
+            assertEquals(f, Final(1, "Jaque mate"), rematar(fen("$f w - -")))
+        assertEquals(Final(-1, "Jaque mate"), rematar(fen("q3k3/8/8/8/3K4/8/8/8 b - -")))
+    }
+
+    @Test
+    fun laCompuDificilRemataConTorre() {
+        for (f in listOf("8/8/8/3k4/8/8/8/R3K3", "8/8/4k3/8/8/8/8/K6R", "8/2k5/8/8/8/8/6K1/3R4"))
+            assertEquals(f, Final(1, "Jaque mate"), rematar(fen("$f w - -")))
+    }
 }

@@ -106,12 +106,44 @@ object CompuAjedrez {
             val x = VALOR[tipo] + tabla[casilla]
             v += if (pz > 0) x else -x
         }
+        v += acorralar(t)
         return if (p.blancas) v else -v
+    }
+
+    /** Contra un rey solo: conviene llevarlo a la orilla y acercar el propio rey, para poder dar mate. */
+    private fun acorralar(t: IntArray): Int {
+        var reyB = -1; var reyN = -1
+        var piezasB = 0; var piezasN = 0
+        var fuerteB = false; var fuerteN = false
+        for (c in 0 until 64) when (val pz = t[c]) {
+            0 -> {}
+            REY -> reyB = c
+            -REY -> reyN = c
+            else -> {
+                val fuerte = abs(pz) == TORRE || abs(pz) == DAMA
+                if (pz > 0) { piezasB++; if (fuerte) fuerteB = true } else { piezasN++; if (fuerte) fuerteN = true }
+            }
+        }
+        if (reyB < 0 || reyN < 0) return 0
+        val signo = if (piezasN == 0 && fuerteB) 1 else if (piezasB == 0 && fuerteN) -1 else return 0
+        val solo = if (signo > 0) reyN else reyB
+        val f = solo / 8; val c = solo % 8
+        val alCentro = maxOf(3 - f, f - 4) + maxOf(3 - c, c - 4)
+        val entreReyes = abs(reyB / 8 - reyN / 8) + abs(reyB % 8 - reyN % 8)
+        return signo * (alCentro * 15 + (14 - entreReyes) * 8)
     }
 
     private class Corte : RuntimeException()
 
-    private class Busqueda(val limite: Long, val cancelado: () -> Boolean) {
+    private class Busqueda(val limite: Long, val vistas: Map<String, Int>, val cancelado: () -> Boolean) {
+        private val hayDobles = vistas.values.any { it >= 2 }
+
+        /** Tablas si la compu mueve a [q]: con que ya haya salido una vez se evita, para no dar vueltas. */
+        fun tablasAlMover(q: Pos) = q.medio >= 100 || (q.medio >= 4 && (vistas[q.clave] ?: 0) >= 1)
+
+        /** Tablas si el rival responde con [q]: sería la tercera vez (o la jugada 50). */
+        fun tablasAlResponder(q: Pos) = q.medio >= 100 || (hayDobles && q.medio >= 4 && (vistas[q.clave] ?: 0) >= 2)
+
         var nodos = 0
         fun revisar() {
             if (++nodos and 1023 == 0 && (System.nanoTime() > limite || cancelado())) throw Corte()
@@ -153,7 +185,8 @@ object CompuAjedrez {
             val q = ReglasAjedrez.hacer(p, m)
             if (ReglasAjedrez.enJaque(q, p.blancas)) continue
             hubo = true
-            val v = -negamax(q, prof - 1, -beta, -alfa, ply + 1, cambios, b)
+            val v = if (ply == 1 && b.tablasAlResponder(q) && ReglasAjedrez.legales(q).isNotEmpty()) 0
+                else -negamax(q, prof - 1, -beta, -alfa, ply + 1, cambios, b)
             if (v >= beta) return v
             if (v > alfa) alfa = v
         }
@@ -170,7 +203,10 @@ object CompuAjedrez {
     private fun calificar(p: Pos, legales: List<Mov>, prof: Int, cambios: Boolean, b: Busqueda, exacto: Boolean = false): List<Pair<Mov, Int>> {
         var alfa = -MATE * 2
         return ordenar(p, legales.toMutableList()).map { m ->
-            val v = -negamax(ReglasAjedrez.hacer(p, m), prof - 1, -MATE * 2, if (exacto) MATE * 2 else -alfa, 1, cambios, b)
+            val q = ReglasAjedrez.hacer(p, m)
+            // Repetir vale 0 (tablas): malo si va ganando, bueno si va perdiendo
+            val v = if (b.tablasAlMover(q) && ReglasAjedrez.legales(q).isNotEmpty()) 0
+                else -negamax(q, prof - 1, -MATE * 2, if (exacto) MATE * 2 else -alfa, 1, cambios, b)
             if (v > alfa) alfa = v
             m to v
         }
@@ -178,31 +214,36 @@ object CompuAjedrez {
 
     /**
      * Elige la jugada de la computadora. [nivel]: 0 fácil, 1 medio, 2 difícil.
+     * [historia]: posiciones por las que pasó la partida, para no repetirlas si va ganando.
      * [cancelado] permite cortar la búsqueda si el jugador sale de la pantalla.
      */
-    fun elegir(p: Pos, nivel: Int, azar: Random = Random.Default, cancelado: () -> Boolean = { false }): Mov? {
+    fun elegir(p: Pos, nivel: Int, azar: Random = Random.Default, historia: List<Pos> = emptyList(), cancelado: () -> Boolean = { false }): Mov? {
         val legales = ReglasAjedrez.legales(p)
         if (legales.isEmpty()) return null
         if (legales.size == 1) return legales[0]
+        val vistas = contar(historia)
         return when (nivel) {
             0 -> {
                 // Fácil: mira una jugada, con mucho "ruido", y a veces mueve cualquier cosa
                 if (azar.nextInt(100) < 20) return legales.random(azar)
-                val b = Busqueda(Long.MAX_VALUE, cancelado)
+                val b = Busqueda(Long.MAX_VALUE, vistas, cancelado)
                 calificar(p, legales, 1, false, b, exacto = true).maxBy { it.second + azar.nextInt(250) }.first
             }
             1 -> {
-                val b = Busqueda(System.nanoTime() + 3_000_000_000L, cancelado)
-                val cal = try { calificar(p, legales, 2, true, b, exacto = true) } catch (e: Corte) { calificar(p, legales, 1, false, Busqueda(Long.MAX_VALUE, cancelado), exacto = true) }
+                val b = Busqueda(System.nanoTime() + 3_000_000_000L, vistas, cancelado)
+                val cal = try { calificar(p, legales, 2, true, b, exacto = true) } catch (e: Corte) { calificar(p, legales, 1, false, Busqueda(Long.MAX_VALUE, vistas, cancelado), exacto = true) }
                 cal.maxBy { it.second + azar.nextInt(30) }.first
             }
-            else -> mejorConTiempo(p, legales, 2_500_000_000L, 4, cancelado)
+            // Con pocas piezas hay menos jugadas que revisar: puede ver más adelante
+            else -> mejorConTiempo(p, legales, 2_500_000_000L, if (p.t.count { it != 0 } <= 5) 6 else 4, vistas, cancelado)
         }
     }
 
+    private fun contar(historia: List<Pos>) = historia.groupingBy { it.clave }.eachCount()
+
     /** Busca cada vez más hondo hasta que se acabe el tiempo; se queda con lo último completo. */
-    private fun mejorConTiempo(p: Pos, legales: List<Mov>, nanos: Long, maxProf: Int, cancelado: () -> Boolean): Mov {
-        val b = Busqueda(System.nanoTime() + nanos, cancelado)
+    private fun mejorConTiempo(p: Pos, legales: List<Mov>, nanos: Long, maxProf: Int, vistas: Map<String, Int>, cancelado: () -> Boolean): Mov {
+        val b = Busqueda(System.nanoTime() + nanos, vistas, cancelado)
         var mejor = legales.first()
         var orden = legales
         for (prof in 1..maxProf) {
@@ -219,9 +260,9 @@ object CompuAjedrez {
     }
 
     /** Pista para el jugador: una búsqueda buena y rápida (~1.5 s). */
-    fun pista(p: Pos, cancelado: () -> Boolean = { false }): Mov? {
+    fun pista(p: Pos, historia: List<Pos> = emptyList(), cancelado: () -> Boolean = { false }): Mov? {
         val legales = ReglasAjedrez.legales(p)
         if (legales.isEmpty()) return null
-        return mejorConTiempo(p, legales, 1_500_000_000L, 3, cancelado)
+        return mejorConTiempo(p, legales, 1_500_000_000L, 3, contar(historia), cancelado)
     }
 }

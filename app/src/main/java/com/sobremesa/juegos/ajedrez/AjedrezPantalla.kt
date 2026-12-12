@@ -244,9 +244,10 @@ fun AjedrezPantalla(prefs: Preferencias, alSalir: () -> Unit) {
     LaunchedEffect(partida.movs.size, turnoCompu, pausado, activa) {
         if (!turnoCompu || pausado || !activa) return@LaunchedEffect
         val inicio = System.currentTimeMillis()
+        val historia = juego.posiciones
         val m = withContext(Dispatchers.Default) {
             val ctx = coroutineContext
-            CompuAjedrez.elegir(pos, partida.nivel) { !ctx.isActive }
+            CompuAjedrez.elegir(pos, partida.nivel, historia = historia) { !ctx.isActive }
         } ?: return@LaunchedEffect
         // Que no conteste al instante: se siente más natural
         val falta = 700 - (System.currentTimeMillis() - inicio)
@@ -334,8 +335,9 @@ fun AjedrezPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                     if (contraCompu) {
                         if (prefs.pistas) Herramienta(if (buscandoPista) "⏳" else "💡", "Pista", Modifier.weight(1f), juego.turnoPersona && !buscandoPista) {
                             buscandoPista = true
+                            val historia = juego.posiciones
                             alcance.launch {
-                                val p = withContext(Dispatchers.Default) { CompuAjedrez.pista(pos) }
+                                val p = withContext(Dispatchers.Default) { CompuAjedrez.pista(pos, historia) }
                                 buscandoPista = false
                                 if (p != null && juego.pos === pos) {
                                     pista = p; elegida = p.de
