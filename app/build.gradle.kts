@@ -12,9 +12,9 @@ android {
         applicationId = "com.sobremesa.juegos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
+        versionCode = 5
         // Versiones de prueba con 3 números; las oficiales con 2 (1.0, 1.1)
-        versionName = "0.3.0"
+        versionName = "0.3.1"
         // Actualizaciones desde GitHub: solo la versión de prueba las tiene (ver "prueba" abajo)
         buildConfigField("String", "REPO_ACTUALIZACIONES", "\"\"")
     }

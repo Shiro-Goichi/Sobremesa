@@ -7,6 +7,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -163,6 +165,8 @@ fun TableroAjedrez(
     modifier: Modifier = Modifier,
 ) {
     val medidor = rememberTextMeasurer()
+    // Al tocar se usa siempre la función más nueva (con la posición actual), no la del primer dibujo
+    val tocarActual by rememberUpdatedState(alTocar)
     // Animación de la última jugada: la pieza se desliza de su casilla a la nueva
     val avance = remember { Animatable(1f) }
     LaunchedEffect(ultima, pos) {
@@ -182,7 +186,7 @@ fun TableroAjedrez(
                     val col = (p.x / lado).toInt().coerceIn(0, 7)
                     val fil = (p.y / lado).toInt().coerceIn(0, 7)
                     val c = fil * 8 + col
-                    alTocar(if (volteado) 63 - c else c)
+                    tocarActual(if (volteado) 63 - c else c)
                 }
             }
     ) {
