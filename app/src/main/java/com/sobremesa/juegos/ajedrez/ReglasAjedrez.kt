@@ -45,7 +45,9 @@ class Pos(
     val clave: String by lazy {
         val sb = StringBuilder(70)
         t.forEach { sb.append((it + 'g'.code).toChar()) }
-        sb.append(if (blancas) 'b' else 'n').append(enroques).append(',').append(alPaso)
+        // "Al paso" solo cuenta si de verdad se puede comer al paso (regla de la FIDE)
+        val paso = if (alPaso >= 0 && ReglasAjedrez.legales(this).any { it.a == alPaso && kotlin.math.abs(t[it.de]) == PEON }) alPaso else -1
+        sb.append(if (blancas) 'b' else 'n').append(enroques).append(',').append(paso)
         sb.toString()
     }
 
@@ -251,11 +253,17 @@ object ReglasAjedrez {
 
     private fun materialInsuficiente(t: IntArray): Boolean {
         var menores = 0
-        for (pz in t) when (kotlin.math.abs(pz)) {
-            PEON, TORRE, DAMA -> return false
-            CABALLO, ALFIL -> menores++
+        var caballos = 0
+        val coloresAlfil = mutableSetOf<Int>()
+        t.forEachIndexed { i, pz ->
+            when (kotlin.math.abs(pz)) {
+                PEON, TORRE, DAMA -> return false
+                CABALLO -> { menores++; caballos++ }
+                ALFIL -> { menores++; coloresAlfil += (fila(i) + columna(i)) % 2 }
+            }
         }
-        return menores <= 1
+        // Solo alfiles, todos en casillas del mismo color: nadie puede dar mate
+        return menores <= 1 || (caballos == 0 && coloresAlfil.size == 1)
     }
 
     // ---------------- Notación (en español: R rey, D dama, T torre, A alfil, C caballo) ----------------
