@@ -101,7 +101,7 @@ class Preferencias(contexto: Context) {
         private set
     var dominoNivel by mutableIntStateOf(sp.getInt("domino_nivel", 1))
         private set
-    var dominoMeta by mutableIntStateOf(sp.getInt("domino_meta", 100))
+    var dominoMeta by mutableIntStateOf(sp.getInt("domino_meta", 0))
         private set
     var partidaDomino by mutableStateOf(sp.getString("domino", null)?.let(GuardadoDomino::deTexto))
         private set

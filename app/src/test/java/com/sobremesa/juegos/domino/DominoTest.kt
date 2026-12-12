@@ -47,6 +47,26 @@ class DominoTest {
         repeat(30) { s -> jugarPartida(Modo.PAREJAS, s % 3, s) }
     }
 
+    /** Igual que la pantalla: JuegoDomino debe avisar UNA vez al terminar cada partida. */
+    @Test
+    fun juegoAvisaAlTerminarLaPartida() {
+        for (meta in listOf(0, 100)) for (modo in Modo.values()) repeat(10) { s ->
+            val azar = Random(s)
+            val avisos = mutableListOf<Int>()
+            var guardado: EstadoDomino? = null
+            val juego = JuegoDomino(ReglasDomino.nuevaPartida(modo, s % 3, meta, azar), { guardado = it }, { avisos += it })
+            var pasos = 0
+            while (juego.estado.ganadorPartida == null) {
+                val e = juego.estado
+                if (e.resultado != null) juego.siguienteMano()
+                else assertTrue(juego.hacer(ReglasDomino.decidir(e, azar = azar)))
+                assertTrue(++pasos < 5000)
+            }
+            assertEquals("meta=$meta modo=$modo s=$s", listOf(juego.estado.ganadorPartida), avisos)
+            assertNull(guardado)
+        }
+    }
+
     @Test
     fun laPrimeraManoSaleConLaMulaMasAlta() {
         repeat(20) { s ->

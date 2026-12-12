@@ -161,8 +161,8 @@ fun PrepararDomino(prefs: Preferencias, alAtras: () -> Unit, alJugar: (nueva: Bo
             Etiqueta("Nivel de la computadora")
             Selector(NIVELES, prefs.dominoNivel) { prefs.cambiarDominoNivel(it) }
             Etiqueta("Meta")
-            Selector(listOf("A 100 puntos", "Una mano"), if (prefs.dominoMeta == 0) 1 else 0) {
-                prefs.cambiarDominoMeta(if (it == 1) 0 else 100)
+            Selector(listOf("Una mano", "A 100 puntos"), if (prefs.dominoMeta == 0) 0 else 1) {
+                prefs.cambiarDominoMeta(if (it == 0) 0 else 100)
             }
             Spacer(Modifier.height(22.dp))
             if (prefs.partidaDomino != null) {
@@ -553,6 +553,14 @@ private fun FinMano(juego: JuegoDomino, r: ResultadoMano, alSeguir: () -> Unit) 
                 Text(n, Modifier.weight(1f), fontSize = 15.sp)
                 Text("${e.puntos[t]}${if (e.meta > 0) " / ${e.meta}" else ""}", fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
+        }
+        // La partida sigue: cuántos puntos les faltan a ustedes para ganar
+        if (e.meta > 0) {
+            val faltan = (e.meta - e.puntos[0]).coerceAtLeast(0)
+            Text(
+                "Partida a ${e.meta} · ${if (e.modo == Modo.UNO) "te faltan" else "les faltan"} $faltan para ganar",
+                fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Col.Oro, textAlign = TextAlign.Center,
+            )
         }
         Spacer(Modifier.height(4.dp))
         BotonPrincipal("Siguiente mano", alSeguir)
