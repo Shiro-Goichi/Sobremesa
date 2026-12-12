@@ -63,7 +63,7 @@ private class InfoJuego(
 private val JUEGOS = listOf(
     InfoJuego("Solitario", "🃏", "Para ti solo", Color(0xFF2E8FD0), Color(0xFF1C5E94), Color(0xFF123F66), true),
     InfoJuego("Dominó", "🁫", "Compu o 2 personas", Color(0xFF3A3A3A), Color(0xFF161616), Color.Black, true),
-    InfoJuego("Ajedrez", "♞", "Compu o 2 personas", Color(0xFFB07A4A), Color(0xFF7A4B2E), Color(0xFF3A200F), false),
+    InfoJuego("Ajedrez", "♞", "Compu o 2 personas", Color(0xFFB07A4A), Color(0xFF7A4B2E), Color(0xFF3A200F), true),
     InfoJuego("Lotería", "🌵", "Arte propio", Color(0xFFE0559A), Color(0xFF9B2E6A), Color(0xFF5E1A40), false),
     InfoJuego("Baraja española", "🗡️", "Por decidir", Color(0xFFE8A33A), Color(0xFFB06A1A), Color(0xFF6A3E0E), false),
     InfoJuego("Póker", "♠️", "Sin dinero real", Color(0xFF3AA36A), Color(0xFF1E6A42), Color(0xFF0E3A22), false),
@@ -91,6 +91,8 @@ fun InicioPantalla(
     alSeguirSolitario: () -> Unit,
     alAbrirDomino: () -> Unit,
     alSeguirDomino: () -> Unit,
+    alAbrirAjedrez: () -> Unit,
+    alSeguirAjedrez: () -> Unit,
     alAjustes: () -> Unit,
     alHistorial: () -> Unit,
 ) {
@@ -111,13 +113,16 @@ fun InicioPantalla(
         prefs.partidaDomino?.let { p ->
             BotonSeguir("🁫", "Dominó · mano ${p.numMano} · ${p.puntos[0]} a ${p.puntos[1]}", alSeguirDomino)
         }
+        prefs.partidaAjedrez?.let { p ->
+            BotonSeguir("♞", "Ajedrez · ${if (p.modo == com.sobremesa.juegos.ajedrez.CONTRA_COMPU) "contra la compu" else "2 jugadores"} · ${(p.movs.size + 1) / 2} jugadas", alSeguirAjedrez)
+        }
 
         // Estante con las cajas de los juegos, de dos en dos
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             JUEGOS.chunked(2).forEach { fila ->
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     fila.forEach { j -> CajaJuego(j, Modifier.weight(1f)) {
-                        when (j.nombre) { "Solitario" -> alAbrirSolitario(); "Dominó" -> alAbrirDomino() }
+                        when (j.nombre) { "Solitario" -> alAbrirSolitario(); "Dominó" -> alAbrirDomino(); "Ajedrez" -> alAbrirAjedrez() }
                     } }
                 }
             }
@@ -357,8 +362,9 @@ fun HistorialPantalla(prefs: Preferencias, alAtras: () -> Unit) {
             ) {
                 TarjetaHistorial("🃏", "Solitario", prefs.estadisticas("solitario"), records = true)
                 TarjetaHistorial("🁫", "Dominó", prefs.estadisticas("domino"), records = false)
+                TarjetaHistorial("♞", "Ajedrez (contra la compu)", prefs.estadisticas("ajedrez"), records = false, conTablas = true)
                 Text(
-                    "En dominó cuenta la partida completa, no cada mano. Los demás juegos aparecerán aquí cuando salgan.",
+                    "En dominó cuenta la partida completa, no cada mano. En ajedrez solo cuentan las partidas contra la compu. Los demás juegos aparecerán aquí cuando salgan.",
                     fontSize = 13.sp, color = Col.TextoTenue,
                 )
                 Text(
@@ -381,7 +387,7 @@ fun HistorialPantalla(prefs: Preferencias, alAtras: () -> Unit) {
 
 /** Tarjeta con los números de un juego. */
 @Composable
-private fun TarjetaHistorial(emoji: String, nombre: String, e: Estadisticas, records: Boolean) {
+private fun TarjetaHistorial(emoji: String, nombre: String, e: Estadisticas, records: Boolean, conTablas: Boolean = false) {
     val forma = RoundedCornerShape(18.dp)
     Column(
         Modifier
@@ -403,6 +409,7 @@ private fun TarjetaHistorial(emoji: String, nombre: String, e: Estadisticas, rec
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Ficha("Ganadas", "${e.ganadas}", Color(0xFF8EE4A8), Modifier.weight(1f))
                 Ficha("Perdidas", "${e.perdidas}", Color(0xFFFF9C8E), Modifier.weight(1f))
+                if (conTablas) Ficha("Tablas", "${e.tablas}", Col.Crema, Modifier.weight(1f))
                 Ficha("Ganas el", "${e.porcentaje} %", Col.Oro, Modifier.weight(1f))
             }
             if (records && e.ganadas > 0) {

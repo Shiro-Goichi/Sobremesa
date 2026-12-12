@@ -24,6 +24,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.sobremesa.juegos.ajedrez.AjedrezPantalla
+import com.sobremesa.juegos.ajedrez.PrepararAjedrez
 import com.sobremesa.juegos.domino.DominoPantalla
 import com.sobremesa.juegos.domino.PrepararDomino
 import com.sobremesa.juegos.domino.ReglasDomino
@@ -55,6 +57,8 @@ sealed interface Pantalla {
     data object Solitario : Pantalla
     data object PrepararDomino : Pantalla
     data object Domino : Pantalla
+    data object PrepararAjedrez : Pantalla
+    data object Ajedrez : Pantalla
     data object Ajustes : Pantalla
     data object Historial : Pantalla
 }
@@ -73,7 +77,7 @@ fun SobremesaApp() {
     // Al abrir la app, la versión de prueba revisa si hay una nueva
     LaunchedEffect(Unit) { if (Actualizador.activo) Actualizador.buscar() }
 
-    BackHandler(enabled = pila.size > 1 && pila.last() != Pantalla.Solitario && pila.last() != Pantalla.Domino) { atras() }
+    BackHandler(enabled = pila.size > 1 && pila.last() != Pantalla.Solitario && pila.last() != Pantalla.Domino && pila.last() != Pantalla.Ajedrez) { atras() }
 
     Box(Modifier.fillMaxSize().fondoMadera().systemBarsPadding()) {
         AnimatedContent(
@@ -88,6 +92,8 @@ fun SobremesaApp() {
                     alSeguirSolitario = { ir(Pantalla.Solitario) },
                     alAbrirDomino = { ir(Pantalla.PrepararDomino) },
                     alSeguirDomino = { ir(Pantalla.Domino) },
+                    alAbrirAjedrez = { ir(Pantalla.PrepararAjedrez) },
+                    alSeguirAjedrez = { ir(Pantalla.Ajedrez) },
                     alAjustes = { ir(Pantalla.Ajustes) },
                     alHistorial = { ir(Pantalla.Historial) },
                 )
@@ -117,6 +123,19 @@ fun SobremesaApp() {
                     },
                 )
                 Pantalla.Domino -> DominoPantalla(prefs = prefs, alSalir = ::alInicio)
+                Pantalla.PrepararAjedrez -> PrepararAjedrez(
+                    prefs = prefs,
+                    alAtras = ::atras,
+                    alJugar = { nueva ->
+                        if (nueva) {
+                            prefs.abandonarAjedrez()
+                            prefs.guardarAjedrez(prefs.nuevaAjedrez())
+                        }
+                        pila.removeAt(pila.lastIndex)
+                        ir(Pantalla.Ajedrez)
+                    },
+                )
+                Pantalla.Ajedrez -> AjedrezPantalla(prefs = prefs, alSalir = ::alInicio)
                 Pantalla.Ajustes -> AjustesPantalla(prefs = prefs, alAtras = ::atras)
                 Pantalla.Historial -> HistorialPantalla(prefs = prefs, alAtras = ::atras)
             }

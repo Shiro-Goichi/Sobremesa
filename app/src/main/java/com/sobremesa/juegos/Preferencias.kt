@@ -6,6 +6,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.setValue
+import com.sobremesa.juegos.ajedrez.CONTRA_COMPU
+import com.sobremesa.juegos.ajedrez.GuardadoAjedrez
+import com.sobremesa.juegos.ajedrez.PartidaAjedrez
 import com.sobremesa.juegos.domino.EstadoDomino
 import com.sobremesa.juegos.domino.GuardadoDomino
 import com.sobremesa.juegos.domino.Modo
@@ -18,8 +21,10 @@ data class Estadisticas(
     val perdidas: Int = 0,
     val mejorTiempo: Int = 0,
     val menosMovimientos: Int = 0,
+    /** Partidas empatadas (solo en juegos que tienen tablas, como el ajedrez). */
+    val tablas: Int = 0,
 ) {
-    val jugadas: Int get() = ganadas + perdidas
+    val jugadas: Int get() = ganadas + perdidas + tablas
     val porcentaje: Int get() = if (jugadas == 0) 0 else ganadas * 100 / jugadas
 }
 
@@ -50,7 +55,7 @@ class Preferencias(contexto: Context) {
     // ---------------- Historial (ganadas y perdidas) ----------------
 
     /** Juegos que llevan historial. */
-    val juegosConHistorial = listOf("solitario", "domino")
+    val juegosConHistorial = listOf("solitario", "domino", "ajedrez")
     val historial = mutableStateMapOf<String, Estadisticas>().apply {
         juegosConHistorial.forEach { put(it, leerEst(it)) }
     }
@@ -58,6 +63,7 @@ class Preferencias(contexto: Context) {
     private fun leerEst(j: String) = Estadisticas(
         sp.getInt("est_${j}_ganadas", 0), sp.getInt("est_${j}_perdidas", 0),
         sp.getInt("est_${j}_tiempo", 0), sp.getInt("est_${j}_movs", 0),
+        sp.getInt("est_${j}_tablas", 0),
     )
 
     private fun guardarEst(j: String, e: Estadisticas) {
@@ -65,6 +71,7 @@ class Preferencias(contexto: Context) {
         sp.edit()
             .putInt("est_${j}_ganadas", e.ganadas).putInt("est_${j}_perdidas", e.perdidas)
             .putInt("est_${j}_tiempo", e.mejorTiempo).putInt("est_${j}_movs", e.menosMovimientos)
+            .putInt("est_${j}_tablas", e.tablas)
             .apply()
     }
 
@@ -84,6 +91,11 @@ class Preferencias(contexto: Context) {
     fun registrarPerdida(j: String) {
         val e = estadisticas(j)
         guardarEst(j, e.copy(perdidas = e.perdidas + 1))
+    }
+
+    fun registrarTablas(j: String) {
+        val e = estadisticas(j)
+        guardarEst(j, e.copy(tablas = e.tablas + 1))
     }
 
     fun borrarHistorial() = juegosConHistorial.forEach { guardarEst(it, Estadisticas()) }
@@ -116,6 +128,47 @@ class Preferencias(contexto: Context) {
         sp.edit().apply {
             if (e == null) remove("domino") else putString("domino", GuardadoDomino.aTexto(e))
         }.apply()
+    }
+
+    // ---------------- Ajedrez ----------------
+
+    var ajedrezModo by mutableIntStateOf(sp.getInt("ajedrez_modo", 0))
+        private set
+    var ajedrezNivel by mutableIntStateOf(sp.getInt("ajedrez_nivel", 1))
+        private set
+    /** 0 blancas, 1 negras, 2 al azar. */
+    var ajedrezColor by mutableIntStateOf(sp.getInt("ajedrez_color", 0))
+        private set
+    var ajedrezGirar by mutableStateOf(sp.getBoolean("ajedrez_girar", true))
+        private set
+    var partidaAjedrez by mutableStateOf(sp.getString("ajedrez", null)?.let(GuardadoAjedrez::deTexto))
+        private set
+
+    fun cambiarAjedrezModo(v: Int) { ajedrezModo = v; sp.edit().putInt("ajedrez_modo", v).apply() }
+    fun cambiarAjedrezNivel(v: Int) { ajedrezNivel = v; sp.edit().putInt("ajedrez_nivel", v).apply() }
+    fun cambiarAjedrezColor(v: Int) { ajedrezColor = v; sp.edit().putInt("ajedrez_color", v).apply() }
+    fun cambiarAjedrezGirar(v: Boolean) { ajedrezGirar = v; sp.edit().putBoolean("ajedrez_girar", v).apply() }
+
+    /** Partida nueva con las opciones elegidas en Preparar. */
+    fun nuevaAjedrez() = PartidaAjedrez(
+        modo = ajedrezModo, nivel = ajedrezNivel,
+        jugadorBlancas = when (ajedrezColor) { 0 -> true; 1 -> false; else -> kotlin.random.Random.nextBoolean() },
+        girar = ajedrezGirar,
+    )
+
+    fun guardarAjedrez(p: PartidaAjedrez?) {
+        partidaAjedrez = p
+        sp.edit().apply {
+            if (p == null) remove("ajedrez") else putString("ajedrez", GuardadoAjedrez.aTexto(p))
+        }.apply()
+    }
+
+    /** Dejar una partida contra la compu empezada (con alguna jugada tuya) cuenta como perdida. */
+    fun abandonarAjedrez() {
+        val p = partidaAjedrez ?: return
+        val tuyas = if (p.jugadorBlancas) p.movs.isNotEmpty() else p.movs.size >= 2
+        if (p.modo == CONTRA_COMPU && p.final == null && tuyas) registrarPerdida("ajedrez")
+        guardarAjedrez(null)
     }
 
     /** Dejar una partida de dominó empezada cuenta como perdida. */
