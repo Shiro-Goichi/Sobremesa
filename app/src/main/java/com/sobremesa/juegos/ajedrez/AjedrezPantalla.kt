@@ -37,7 +37,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -92,7 +91,7 @@ fun PiezaSuelta(tipo: Int, blanca: Boolean, tam: Dp, modifier: Modifier = Modifi
 // ------------------------------- PREPARAR -------------------------------
 
 @Composable
-fun PrepararAjedrez(prefs: Preferencias, alAtras: () -> Unit, alJugar: (nueva: Boolean) -> Unit) {
+fun PrepararAjedrez(prefs: Preferencias, alAtras: () -> Unit, alCerca: () -> Unit, alJugar: (nueva: Boolean) -> Unit) {
     var verReglas by remember { mutableStateOf(false) }
     val flota by rememberInfiniteTransition(label = "flota").animateFloat(
         0f, -6f, infiniteRepeatable(tween(1500), RepeatMode.Reverse), label = "y",
@@ -128,12 +127,11 @@ fun PrepararAjedrez(prefs: Preferencias, alAtras: () -> Unit, alJugar: (nueva: B
             }
             Etiqueta("Cómo jugar")
             Selector(listOf("🤖 Contra la compu", "👥 2 en este teléfono"), prefs.ajedrezModo) { prefs.cambiarAjedrezModo(it) }
-            // Jugar en red: viene en la siguiente versión
             Boton3D(
-                onClick = {}, modifier = Modifier.fillMaxWidth().padding(top = 10.dp).alpha(0.55f), habilitado = false,
+                onClick = alCerca, modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                 relleno = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF3A9BD8), Color(0xFF1C5E94))),
                 canto = Color(0xFF123F66),
-            ) { TextoBoton("📶 Jugar con alguien cerca · pronto", 14) }
+            ) { TextoBoton("📶 Jugar con alguien cerca", 14) }
             if (prefs.ajedrezModo == CONTRA_COMPU) {
                 Etiqueta("Nivel de la computadora")
                 Selector(NIVELES, prefs.ajedrezNivel) { prefs.cambiarAjedrezNivel(it) }
@@ -183,7 +181,7 @@ fun PrepararAjedrez(prefs: Preferencias, alAtras: () -> Unit, alJugar: (nueva: B
 }
 
 @Composable
-private fun Etiqueta(texto: String) {
+internal fun Etiqueta(texto: String) {
     Text(texto, Modifier.padding(top = 16.dp, bottom = 8.dp), fontSize = 13.sp, color = Col.TextoTenue, fontWeight = FontWeight.SemiBold)
 }
 
@@ -511,7 +509,7 @@ private fun FilaJugador(juego: JuegoAjedrez, blancas: Boolean) {
 }
 
 /** Tipos de pieza que le faltan al bando [blancas] (comparado con el inicio), de mayor a menor valor. */
-private fun comidas(t: IntArray, blancas: Boolean): List<Int> {
+internal fun comidas(t: IntArray, blancas: Boolean): List<Int> {
     val inicio = intArrayOf(0, 8, 2, 2, 2, 1, 1)
     val hay = IntArray(7)
     for (pz in t) if (pz != 0 && (pz > 0) == blancas) hay[abs(pz)]++
@@ -522,7 +520,7 @@ private fun comidas(t: IntArray, blancas: Boolean): List<Int> {
 }
 
 @Composable
-private fun Herramienta(icono: String, texto: String, modifier: Modifier, habilitado: Boolean = true, onClick: () -> Unit) {
+internal fun Herramienta(icono: String, texto: String, modifier: Modifier, habilitado: Boolean = true, onClick: () -> Unit) {
     Boton3D(onClick, modifier.heightIn(min = 60.dp), habilitado = habilitado, rellenoInterno = PaddingValues(vertical = 6.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(icono, fontSize = 19.sp, color = Color.White)

@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 /** Modos de juego. */
 const val CONTRA_COMPU = 0
 const val DOS_JUGADORES = 1
+/** Cada quien en su teléfono ("Jugar cerca"). */
+const val EN_RED = 2
 
 /** Lo que se guarda de una partida: sus opciones y la lista de jugadas desde el inicio. */
 data class PartidaAjedrez(
@@ -118,6 +120,13 @@ class JuegoAjedrez(
         if (terminada) return
         val pierdeBlancas = if (partida.modo == CONTRA_COMPU) partida.jugadorBlancas else pos.blancas
         partida = partida.copy(segundos = segundos, final = Final(if (pierdeBlancas) -1 else 1, "Rendición"))
+        alCambiar()
+    }
+
+    /** Termina por algo que no está en el tablero (por ejemplo, el rival se rindió en su teléfono). */
+    fun terminar(f: Final) {
+        if (terminada) return
+        partida = partida.copy(segundos = segundos, final = f)
         alCambiar()
     }
 

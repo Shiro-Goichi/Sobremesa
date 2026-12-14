@@ -22,7 +22,7 @@ import java.net.URL
  * GitHub Releases, baja el APK y abre el instalador de Android.
  *
  * En la versión para la Play Store no hace nada: ahí el repositorio va vacío y
- * la app ni siquiera tiene permiso de internet (Google no deja que una app se
+ * la app nunca se conecta a internet (Google no deja que una app se
  * actualice sola fuera de la tienda).
  */
 object Actualizador {

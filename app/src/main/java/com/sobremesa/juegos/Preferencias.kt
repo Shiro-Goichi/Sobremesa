@@ -9,6 +9,8 @@ import androidx.compose.runtime.setValue
 import com.sobremesa.juegos.ajedrez.CONTRA_COMPU
 import com.sobremesa.juegos.ajedrez.GuardadoAjedrez
 import com.sobremesa.juegos.ajedrez.PartidaAjedrez
+import com.sobremesa.juegos.cerca.GuardadaCerca
+import com.sobremesa.juegos.cerca.limpiarNombre
 import com.sobremesa.juegos.domino.EstadoDomino
 import com.sobremesa.juegos.domino.GuardadoDomino
 import com.sobremesa.juegos.domino.Modo
@@ -148,6 +150,22 @@ class Preferencias(contexto: Context) {
     fun cambiarAjedrezNivel(v: Int) { ajedrezNivel = v; sp.edit().putInt("ajedrez_nivel", v).apply() }
     fun cambiarAjedrezColor(v: Int) { ajedrezColor = v; sp.edit().putInt("ajedrez_color", v).apply() }
     fun cambiarAjedrezGirar(v: Boolean) { ajedrezGirar = v; sp.edit().putBoolean("ajedrez_girar", v).apply() }
+
+    // ---------------- Jugar cerca ----------------
+
+    /** Nombre con el que te ven los demás al jugar cerca (vacío = todavía no lo eliges). */
+    var nombre by mutableStateOf(sp.getString("nombre", "") ?: "")
+        private set
+    /** Partida en red sin terminar (null si no hay). */
+    var partidaCerca by mutableStateOf(sp.getString("cerca", null)?.let(GuardadaCerca::deTexto))
+        private set
+
+    fun cambiarNombre(v: String) { nombre = limpiarNombre(v); sp.edit().putString("nombre", nombre).apply() }
+
+    fun guardarCerca(g: GuardadaCerca?) {
+        partidaCerca = g
+        sp.edit().apply { if (g == null) remove("cerca") else putString("cerca", g.aTexto()) }.apply()
+    }
 
     /** Partida nueva con las opciones elegidas en Preparar. */
     fun nuevaAjedrez() = PartidaAjedrez(
