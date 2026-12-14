@@ -28,6 +28,9 @@ import com.sobremesa.juegos.ajedrez.AjedrezPantalla
 import com.sobremesa.juegos.ajedrez.PrepararAjedrez
 import com.sobremesa.juegos.cerca.CercaPantalla
 import com.sobremesa.juegos.cerca.DominoCercaPantalla
+import com.sobremesa.juegos.conquian.ConquianPantalla
+import com.sobremesa.juegos.conquian.PrepararConquian
+import com.sobremesa.juegos.conquian.ReglasConquian
 import com.sobremesa.juegos.domino.DominoPantalla
 import com.sobremesa.juegos.domino.PrepararDomino
 import com.sobremesa.juegos.domino.ReglasDomino
@@ -61,6 +64,8 @@ sealed interface Pantalla {
     data object Domino : Pantalla
     data object PrepararAjedrez : Pantalla
     data object Ajedrez : Pantalla
+    data object PrepararConquian : Pantalla
+    data object Conquian : Pantalla
     data object Cerca : Pantalla
     data object DominoCerca : Pantalla
     data object Ajustes : Pantalla
@@ -81,7 +86,7 @@ fun SobremesaApp() {
     // Al abrir la app, la versión de prueba revisa si hay una nueva
     LaunchedEffect(Unit) { if (Actualizador.activo) Actualizador.buscar() }
 
-    BackHandler(enabled = pila.size > 1 && pila.last() != Pantalla.Solitario && pila.last() != Pantalla.Domino && pila.last() != Pantalla.Ajedrez && pila.last() != Pantalla.Cerca && pila.last() != Pantalla.DominoCerca) { atras() }
+    BackHandler(enabled = pila.size > 1 && pila.last() != Pantalla.Solitario && pila.last() != Pantalla.Domino && pila.last() != Pantalla.Ajedrez && pila.last() != Pantalla.Cerca && pila.last() != Pantalla.DominoCerca && pila.last() != Pantalla.Conquian) { atras() }
 
     Box(Modifier.fillMaxSize().fondoMadera().systemBarsPadding()) {
         AnimatedContent(
@@ -98,6 +103,8 @@ fun SobremesaApp() {
                     alSeguirDomino = { ir(Pantalla.Domino) },
                     alAbrirAjedrez = { ir(Pantalla.PrepararAjedrez) },
                     alSeguirAjedrez = { ir(Pantalla.Ajedrez) },
+                    alAbrirConquian = { ir(Pantalla.PrepararConquian) },
+                    alSeguirConquian = { ir(Pantalla.Conquian) },
                     alAjustes = { ir(Pantalla.Ajustes) },
                     alHistorial = { ir(Pantalla.Historial) },
                 )
@@ -142,6 +149,19 @@ fun SobremesaApp() {
                     },
                 )
                 Pantalla.Ajedrez -> AjedrezPantalla(prefs = prefs, alSalir = ::alInicio)
+                Pantalla.PrepararConquian -> PrepararConquian(
+                    prefs = prefs,
+                    alAtras = ::atras,
+                    alJugar = { nueva ->
+                        if (nueva) {
+                            prefs.abandonarConquian()
+                            prefs.guardarConquian(ReglasConquian.nuevaPartida(prefs.opcionesConquian()))
+                        }
+                        pila.removeAt(pila.lastIndex)
+                        ir(Pantalla.Conquian)
+                    },
+                )
+                Pantalla.Conquian -> ConquianPantalla(prefs = prefs, alSalir = ::alInicio)
                 Pantalla.Cerca -> CercaPantalla(prefs = prefs, alAtras = ::atras, alInicio = ::alInicio)
                 Pantalla.DominoCerca -> DominoCercaPantalla(prefs = prefs, alAtras = ::atras, alInicio = ::alInicio)
                 Pantalla.Ajustes -> AjustesPantalla(prefs = prefs, alAtras = ::atras)

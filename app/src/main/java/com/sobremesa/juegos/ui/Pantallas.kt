@@ -62,10 +62,10 @@ private class InfoJuego(
 
 private val JUEGOS = listOf(
     InfoJuego("Solitario", "🃏", "Para ti solo", Color(0xFF2E8FD0), Color(0xFF1C5E94), Color(0xFF123F66), true),
-    InfoJuego("Dominó", "🁫", "Compu o 2 personas", Color(0xFF3A3A3A), Color(0xFF161616), Color.Black, true),
+    InfoJuego("Dominó", "🁫", "Compu o gente cerca", Color(0xFF3A3A3A), Color(0xFF161616), Color.Black, true),
     InfoJuego("Ajedrez", "♞", "Compu o 2 personas", Color(0xFFB07A4A), Color(0xFF7A4B2E), Color(0xFF3A200F), true),
     InfoJuego("Lotería", "🌵", "Arte propio", Color(0xFFE0559A), Color(0xFF9B2E6A), Color(0xFF5E1A40), false),
-    InfoJuego("Baraja española", "🗡️", "Por decidir", Color(0xFFE8A33A), Color(0xFFB06A1A), Color(0xFF6A3E0E), false),
+    InfoJuego("Conquián", "🗡️", "Baraja española", Color(0xFFE8A33A), Color(0xFFB06A1A), Color(0xFF6A3E0E), true),
     InfoJuego("Póker", "♠️", "Sin dinero real", Color(0xFF3AA36A), Color(0xFF1E6A42), Color(0xFF0E3A22), false),
 )
 
@@ -93,6 +93,8 @@ fun InicioPantalla(
     alSeguirDomino: () -> Unit,
     alAbrirAjedrez: () -> Unit,
     alSeguirAjedrez: () -> Unit,
+    alAbrirConquian: () -> Unit,
+    alSeguirConquian: () -> Unit,
     alAjustes: () -> Unit,
     alHistorial: () -> Unit,
 ) {
@@ -116,13 +118,16 @@ fun InicioPantalla(
         prefs.partidaAjedrez?.let { p ->
             BotonSeguir("♞", "Ajedrez · ${if (p.modo == com.sobremesa.juegos.ajedrez.CONTRA_COMPU) "contra la compu" else "2 jugadores"} · ${(p.movs.size + 1) / 2} jugadas", alSeguirAjedrez)
         }
+        prefs.partidaConquian?.let { p ->
+            BotonSeguir("🗡️", "Conquián · mano ${p.numMano} · ${p.bajadas[0].sumOf { it.size }} de 9 abajo", alSeguirConquian)
+        }
 
         // Estante con las cajas de los juegos, de dos en dos
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             JUEGOS.chunked(2).forEach { fila ->
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     fila.forEach { j -> CajaJuego(j, Modifier.weight(1f)) {
-                        when (j.nombre) { "Solitario" -> alAbrirSolitario(); "Dominó" -> alAbrirDomino(); "Ajedrez" -> alAbrirAjedrez() }
+                        when (j.nombre) { "Solitario" -> alAbrirSolitario(); "Dominó" -> alAbrirDomino(); "Ajedrez" -> alAbrirAjedrez(); "Conquián" -> alAbrirConquian() }
                     } }
                 }
             }
@@ -363,8 +368,9 @@ fun HistorialPantalla(prefs: Preferencias, alAtras: () -> Unit) {
                 TarjetaHistorial("🃏", "Solitario", prefs.estadisticas("solitario"), records = true)
                 TarjetaHistorial("🁫", "Dominó", prefs.estadisticas("domino"), records = false)
                 TarjetaHistorial("♞", "Ajedrez (contra la compu)", prefs.estadisticas("ajedrez"), records = false, conTablas = true)
+                TarjetaHistorial("🗡️", "Conquián", prefs.estadisticas("conquian"), records = false)
                 Text(
-                    "En dominó cuenta la partida completa, no cada mano. En ajedrez solo cuentan las partidas contra la compu. Los demás juegos aparecerán aquí cuando salgan.",
+                    "En dominó y conquián cuenta la partida completa, no cada mano. En ajedrez solo cuentan las partidas contra la compu. Los demás juegos aparecerán aquí cuando salgan.",
                     fontSize = 13.sp, color = Col.TextoTenue,
                 )
                 Text(

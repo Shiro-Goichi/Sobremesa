@@ -12,6 +12,9 @@ import com.sobremesa.juegos.ajedrez.PartidaAjedrez
 import com.sobremesa.juegos.cerca.GuardadaCerca
 import com.sobremesa.juegos.cerca.GuardadaDomino
 import com.sobremesa.juegos.cerca.limpiarNombre
+import com.sobremesa.juegos.conquian.EstadoConquian
+import com.sobremesa.juegos.conquian.GuardadoConquian
+import com.sobremesa.juegos.conquian.OpcionesConquian
 import com.sobremesa.juegos.domino.EstadoDomino
 import com.sobremesa.juegos.domino.GuardadoDomino
 import com.sobremesa.juegos.domino.Modo
@@ -58,7 +61,7 @@ class Preferencias(contexto: Context) {
     // ---------------- Historial (ganadas y perdidas) ----------------
 
     /** Juegos que llevan historial. */
-    val juegosConHistorial = listOf("solitario", "domino", "ajedrez")
+    val juegosConHistorial = listOf("solitario", "domino", "ajedrez", "conquian")
     val historial = mutableStateMapOf<String, Estadisticas>().apply {
         juegosConHistorial.forEach { put(it, leerEst(it)) }
     }
@@ -131,6 +134,37 @@ class Preferencias(contexto: Context) {
         sp.edit().apply {
             if (e == null) remove("domino") else putString("domino", GuardadoDomino.aTexto(e))
         }.apply()
+    }
+
+    // ---------------- Conquián ----------------
+
+    var conquianJugadores by mutableIntStateOf(sp.getInt("conquian_jugadores", 2))
+        private set
+    var conquianMeta by mutableIntStateOf(sp.getInt("conquian_meta", 1))
+        private set
+    var conquianCambio by mutableStateOf(sp.getBoolean("conquian_cambio", true))
+        private set
+    var conquianObligada by mutableStateOf(sp.getBoolean("conquian_obligada", true))
+        private set
+    var partidaConquian by mutableStateOf(sp.getString("conquian", null)?.let(GuardadoConquian::deTexto))
+        private set
+
+    fun cambiarConquianJugadores(v: Int) { conquianJugadores = v; sp.edit().putInt("conquian_jugadores", v).apply() }
+    fun cambiarConquianMeta(v: Int) { conquianMeta = v; sp.edit().putInt("conquian_meta", v).apply() }
+    fun cambiarConquianCambio(v: Boolean) { conquianCambio = v; sp.edit().putBoolean("conquian_cambio", v).apply() }
+    fun cambiarConquianObligada(v: Boolean) { conquianObligada = v; sp.edit().putBoolean("conquian_obligada", v).apply() }
+    fun opcionesConquian() = OpcionesConquian(conquianJugadores, conquianMeta, conquianCambio, conquianObligada)
+
+    fun guardarConquian(e: EstadoConquian?) {
+        partidaConquian = e
+        sp.edit().apply { if (e == null) remove("conquian") else putString("conquian", GuardadoConquian.aTexto(e)) }.apply()
+    }
+
+    /** Dejar una partida de conquián empezada cuenta como perdida. */
+    fun abandonarConquian() {
+        val p = partidaConquian ?: return
+        if (!p.terminada && (p.numMano > 1 || p.bajadas[0].isNotEmpty() || p.tiradas.isNotEmpty())) registrarPerdida("conquian")
+        guardarConquian(null)
     }
 
     // ---------------- Ajedrez ----------------
