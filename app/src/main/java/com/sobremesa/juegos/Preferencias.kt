@@ -10,6 +10,7 @@ import com.sobremesa.juegos.ajedrez.CONTRA_COMPU
 import com.sobremesa.juegos.ajedrez.GuardadoAjedrez
 import com.sobremesa.juegos.ajedrez.PartidaAjedrez
 import com.sobremesa.juegos.cerca.GuardadaCerca
+import com.sobremesa.juegos.cerca.GuardadaDomino
 import com.sobremesa.juegos.cerca.limpiarNombre
 import com.sobremesa.juegos.domino.EstadoDomino
 import com.sobremesa.juegos.domino.GuardadoDomino
@@ -161,6 +162,15 @@ class Preferencias(contexto: Context) {
         private set
 
     fun cambiarNombre(v: String) { nombre = limpiarNombre(v); sp.edit().putString("nombre", nombre).apply() }
+
+    /** Mesa de dominó con gente cerca, sin terminar. */
+    var dominoCerca by mutableStateOf(sp.getString("cerca_domino", null)?.let(GuardadaDomino::deTexto))
+        private set
+
+    fun guardarDominoCerca(g: GuardadaDomino?) {
+        dominoCerca = g
+        sp.edit().apply { if (g == null) remove("cerca_domino") else putString("cerca_domino", g.aTexto()) }.apply()
+    }
 
     fun guardarCerca(g: GuardadaCerca?) {
         partidaCerca = g

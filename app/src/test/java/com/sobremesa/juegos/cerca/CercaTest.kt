@@ -11,60 +11,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetAddress
-import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.Callable
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** Dos "teléfonos" de mentira que sí se hablan por conexiones reales dentro de la computadora. */
 class CercaTest {
-
-    /** Hace las veces del aire: las mesas abiertas y quién las busca. */
-    private class Aire {
-        class Mesa(val a: Anuncio, val servidor: ServerSocket)
-        val mesas = CopyOnWriteArrayList<Mesa>()
-        val buscando = CopyOnWriteArrayList<RedPrueba>()
-        /** Todas las conexiones abiertas, para poder cortarlas. */
-        val cables = CopyOnWriteArrayList<Socket>()
-        @Volatile var hayRed = true
-        fun avisar() = buscando.forEach { it.publicar() }
-        fun cortar() { hayRed = false; avisar(); cables.forEach { it.close() }; cables.clear() }
-        fun volver() { hayRed = true; avisar() }
-    }
-
-    private class RedPrueba(val aire: Aire) : Red {
-        private var mia: Aire.Mesa? = null
-        private var oye: ((List<MesaVista>) -> Unit)? = null
-
-        override fun abrirMesa(a: Anuncio, alLlegar: (Canal) -> Unit) {
-            val s = ServerSocket(0, 10, InetAddress.getLoopbackAddress())
-            mia = Aire.Mesa(a, s).also { aire.mesas += it }
-            Thread { runCatching { while (true) { val c = s.accept(); aire.cables += c; alLlegar(canal(c)) } } }.apply { isDaemon = true }.start()
-            aire.avisar()
-        }
-
-        override fun cerrarMesa() { mia?.let { aire.mesas -= it; it.servidor.close() }; mia = null; aire.avisar() }
-        override fun buscar(alCambiar: (List<MesaVista>) -> Unit) { oye = alCambiar; aire.buscando += this; publicar() }
-        override fun dejarDeBuscar() { oye = null; aire.buscando -= this }
-
-        fun publicar() {
-            val l = if (aire.hayRed) aire.mesas.map { MesaVista(it.a.etiqueta, it.a.nombre, it.a.color, VERSION_CERCA, true, it.servidor.localPort) } else emptyList()
-            oye?.invoke(l)
-        }
-
-        override fun conectar(m: MesaVista, alListo: (Canal?) -> Unit) {
-            Thread {
-                alListo(runCatching {
-                    check(aire.hayRed)
-                    Socket(InetAddress.getLoopbackAddress(), m.destino as Int).also { aire.cables += it }.let(::canal)
-                }.getOrNull())
-            }.start()
-        }
-
-        private fun canal(s: Socket) = Canal(s.getInputStream(), s.getOutputStream(), true, s)
-    }
 
     /** Todo corre en un solo hilo, como la pantalla del teléfono. */
     private val hilo = Executors.newSingleThreadScheduledExecutor()
@@ -92,7 +45,7 @@ class CercaTest {
     }
 
     @After
-    fun cerrar() { hilo.shutdownNow(); aire.mesas.forEach { it.servidor.close() }; aire.cables.forEach { it.close() } }
+    fun cerrar() { hilo.shutdownNow(); aire.cerrar() }
 
     private fun sentar(color: Int = 0): Pair<Telefono, Telefono> {
         val a = Telefono(); val b = Telefono()

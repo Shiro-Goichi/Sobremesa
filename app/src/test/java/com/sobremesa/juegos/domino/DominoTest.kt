@@ -19,9 +19,9 @@ class DominoTest {
     }
 
     /** Juega una partida completa con la computadora en todos los lugares. */
-    private fun jugarPartida(modo: Modo, nivel: Int, semilla: Int): EstadoDomino {
+    private fun jugarPartida(modo: Modo, nivel: Int, semilla: Int, jugadores: Int = 3): EstadoDomino {
         val azar = Random(semilla)
-        var e = ReglasDomino.nuevaPartida(modo, nivel, 100, azar)
+        var e = ReglasDomino.nuevaPartida(modo, nivel, 100, azar, jugadores)
         var pasos = 0
         while (e.ganadorPartida == null) {
             revisarFichas(e)
@@ -45,6 +45,31 @@ class DominoTest {
     @Test
     fun partidasCompletasEnParejas() {
         repeat(30) { s -> jugarPartida(Modo.PAREJAS, s % 3, s) }
+    }
+
+    @Test
+    fun partidasCompletasCadaQuienParaSi() {
+        for (n in 2..4) repeat(20) { s ->
+            val e = jugarPartida(Modo.LIBRE, s % 3, s, n)
+            assertEquals(n, e.puntos.size)
+            assertTrue(e.puntos[e.ganadorPartida!!] >= 100)
+        }
+    }
+
+    @Test
+    fun conTresElGanadorSeLlevaLoDeLosOtrosDosYElTranqueEmpatadoNoSuma() {
+        val base = EstadoDomino(
+            modo = Modo.LIBRE, nivel = 1, meta = 100,
+            manos = listOf(listOf(Ficha(2, 3)), listOf(Ficha(5, 6)), listOf(Ficha(4, 4))), monton = emptyList(),
+            cadena = listOf(Puesta(Ficha(1, 2), 1, 2)), turno = 0, noTiene = List(3) { emptySet() },
+            puntos = listOf(5, 0, 0), manosGanadas = listOf(0, 0, 0),
+        )
+        assertEquals(listOf(24, 0, 0), ReglasDomino.jugar(base, Ficha(2, 3), Lado.DER)!!.puntos)
+        // Nadie puede: los dos de menos puntos están iguales
+        var e = base.copy(manos = listOf(listOf(Ficha(3, 5)), listOf(Ficha(5, 6)), listOf(Ficha(4, 4))))
+        repeat(3) { e = ReglasDomino.aplicar(e, Accion.Pasar)!! }
+        assertEquals(-1, e.resultado!!.ganador)
+        assertEquals(listOf(5, 0, 0), e.puntos)
     }
 
     /** Igual que la pantalla: JuegoDomino debe avisar UNA vez al terminar cada partida. */

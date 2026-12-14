@@ -54,6 +54,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.sobremesa.juegos.Preferencias
+import com.sobremesa.juegos.cerca.CantoAzul
+import com.sobremesa.juegos.cerca.RellenoAzul
 import com.sobremesa.juegos.ui.Barra
 import com.sobremesa.juegos.ui.Boton3D
 import com.sobremesa.juegos.ui.BotonPrincipal
@@ -64,6 +66,7 @@ import com.sobremesa.juegos.ui.Letrero
 import com.sobremesa.juegos.ui.Selector
 import com.sobremesa.juegos.ui.SombraTexto
 import com.sobremesa.juegos.ui.TELAS
+import com.sobremesa.juegos.ui.TextoBoton
 import com.sobremesa.juegos.ui.fieltro
 import com.sobremesa.juegos.ui.fondoMadera
 import kotlinx.coroutines.delay
@@ -119,7 +122,7 @@ class JuegoDomino(
 // ------------------------------- PREPARAR -------------------------------
 
 @Composable
-fun PrepararDomino(prefs: Preferencias, alAtras: () -> Unit, alJugar: (nueva: Boolean) -> Unit) {
+fun PrepararDomino(prefs: Preferencias, alAtras: () -> Unit, alCerca: () -> Unit, alJugar: (nueva: Boolean) -> Unit) {
     var verReglas by remember { mutableStateOf(false) }
     val flota by rememberInfiniteTransition(label = "flota").animateFloat(
         0f, -6f, infiniteRepeatable(tween(1500), RepeatMode.Reverse), label = "y",
@@ -172,6 +175,9 @@ fun PrepararDomino(prefs: Preferencias, alAtras: () -> Unit, alJugar: (nueva: Bo
             } else {
                 BotonPrincipal("Jugar") { alJugar(true) }
             }
+            Boton3D(
+                onClick = alCerca, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), relleno = RellenoAzul, canto = CantoAzul,
+            ) { TextoBoton("📶 Jugar con gente cerca", 14) }
             Text(
                 if (verReglas) "📖 Ocultar reglas" else "📖 Cómo se juega",
                 Modifier.fillMaxWidth().clickable { verReglas = !verReglas }.padding(12.dp),
@@ -413,7 +419,7 @@ private fun Marcador(e: EstadoDomino) {
 
 /** Avatar redondo; brilla si es su turno. */
 @Composable
-private fun Avatar(emoji: String, juega: Boolean, tam: Dp = 32.dp) {
+internal fun Avatar(emoji: String, juega: Boolean, tam: Dp = 32.dp) {
     Box(
         Modifier
             .size(tam)
@@ -471,7 +477,7 @@ private fun Lateral(juego: JuegoDomino, j: Int, modifier: Modifier) {
 
 /** Atril de madera con tus fichas de pie. */
 @Composable
-private fun Atril(e: EstadoDomino, elegida: Ficha?, miTurno: Boolean, alTocar: (Ficha) -> Unit) {
+internal fun Atril(e: EstadoDomino, elegida: Ficha?, miTurno: Boolean, alTocar: (Ficha) -> Unit) {
     val forma = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
     Box(
         Modifier
@@ -505,7 +511,7 @@ private fun Atril(e: EstadoDomino, elegida: Ficha?, miTurno: Boolean, alTocar: (
 
 /** Botón de herramienta con ícono arriba y texto abajo. */
 @Composable
-private fun Herramienta(icono: String, texto: String, modifier: Modifier, habilitado: Boolean = true, onClick: () -> Unit) {
+internal fun Herramienta(icono: String, texto: String, modifier: Modifier, habilitado: Boolean = true, onClick: () -> Unit) {
     Boton3D(onClick, modifier.heightIn(min = 60.dp), habilitado = habilitado, rellenoInterno = PaddingValues(vertical = 6.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(icono, fontSize = 19.sp, color = Color.White)

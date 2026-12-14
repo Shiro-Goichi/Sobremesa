@@ -36,6 +36,12 @@ import kotlin.concurrent.thread
 
 enum class EstadoBluetooth { NO_HAY, SIN_PERMISO, APAGADO, LISTO }
 
+/** Cada juego se anuncia aparte: en dominó no salen las mesas de ajedrez, ni al revés. */
+enum class JuegoCerca(val tipo: String, val uuid: String, val version: Int) {
+    AJEDREZ("_sobremesa._tcp", "6f1d7c52-3a0e-4c4b-9a57-5b0be3e1a7c4", VERSION_CERCA),
+    DOMINO("_sobremesa-dom._tcp", "6f1d7c53-3a0e-4c4b-9a57-5b0be3e1a7c4", VERSION_DOMINO),
+}
+
 /** Permisos de "Dispositivos cercanos" (Android 12 en adelante). */
 val PERMISOS_BLUETOOTH = arrayOf(
     Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT,
@@ -49,7 +55,7 @@ val PERMISOS_BLUETOOTH = arrayOf(
  * Los métodos públicos se llaman desde el hilo principal.
  */
 @SuppressLint("MissingPermission")
-class RedAndroid(private val ctx: Context) : Red {
+class RedAndroid(private val ctx: Context, private val juego: JuegoCerca) : Red {
     private val principal = Handler(Looper.getMainLooper())
     private val nsd = ctx.getSystemService(NsdManager::class.java)
     private val bt get() = ctx.getSystemService(BluetoothManager::class.java)?.adapter
@@ -67,6 +73,9 @@ class RedAndroid(private val ctx: Context) : Red {
     private var registro: NsdManager.RegistrationListener? = null
     private var servidorBt: BluetoothServerSocket? = null
     private var anuncioBt: AdvertiseCallback? = null
+    private val uuidMesa = ParcelUuid(UUID.fromString(juego.uuid))
+    /** Cada anuncio por Wi-Fi lleva otro número, para no confundir el nuevo con el que se va. */
+    private var vuelta = kotlin.random.Random.nextInt(1_000)
 
     override fun abrirMesa(a: Anuncio, alLlegar: (Canal) -> Unit) {
         cerrarMesa()
@@ -88,11 +97,15 @@ class RedAndroid(private val ctx: Context) : Red {
                 // Se cerró la mesa
             }
         }
+        anunciarWifi(a, s.localPort)
+    }
+
+    private fun anunciarWifi(a: Anuncio, puerto: Int) {
         val info = NsdServiceInfo().apply {
-            serviceName = PREFIJO + a.etiqueta
-            serviceType = TIPO
-            port = s.localPort
-            setAttribute("v", "$VERSION_CERCA")
+            serviceName = "$PREFIJO${a.etiqueta}-${++vuelta}"
+            serviceType = juego.tipo
+            port = puerto
+            setAttribute("v", "${juego.version}")
             setAttribute("c", "${a.color}")
             setAttribute("n", a.nombre)
         }
@@ -108,7 +121,7 @@ class RedAndroid(private val ctx: Context) : Red {
 
     private fun abrirBluetooth(a: Anuncio, alLlegar: (Canal) -> Unit) {
         if (Build.VERSION.SDK_INT < 31) return
-        val anunciador = bt?.bluetoothLeAdvertiser ?: return
+        if (bt?.bluetoothLeAdvertiser == null) return
         val s = bt!!.listenUsingInsecureL2capChannel()
         servidorBt = s
         thread(isDaemon = true, name = "mesa-bt") {
@@ -118,9 +131,14 @@ class RedAndroid(private val ctx: Context) : Red {
                 // Se cerró la mesa
             }
         }
-        // El anuncio lleva el identificador de la app; la respuesta, los datos de la mesa
-        val datos = AdvertiseData.Builder().addServiceUuid(ParcelUuid(UUID_MESA)).build()
-        val respuesta = AdvertiseData.Builder().addManufacturerData(FABRICANTE, DatosBt(VERSION_CERCA, s.psm, a.color, a.etiqueta, a.nombre).aBytes()).build()
+        anunciarBluetooth(a, s.psm)
+    }
+
+    private fun anunciarBluetooth(a: Anuncio, psm: Int) {
+        val anunciador = bt?.bluetoothLeAdvertiser ?: return
+        // El anuncio lleva el identificador del juego; la respuesta, los datos de la mesa
+        val datos = AdvertiseData.Builder().addServiceUuid(uuidMesa).build()
+        val respuesta = AdvertiseData.Builder().addManufacturerData(FABRICANTE, DatosBt(juego.version, psm, a.color, a.etiqueta, a.nombre).aBytes()).build()
         val ajustes = AdvertiseSettings.Builder()
             .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
             .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
@@ -130,13 +148,23 @@ class RedAndroid(private val ctx: Context) : Red {
         anuncioBt = cb
     }
 
-    override fun cerrarMesa() {
+    override fun cambiarAnuncio(a: Anuncio) {
+        callarAnuncios()
+        servidor?.let { s -> runCatching { anunciarWifi(a, s.localPort) } }
+        if (Build.VERSION.SDK_INT >= 31) servidorBt?.let { s -> runCatching { anunciarBluetooth(a, s.psm) } }
+    }
+
+    private fun callarAnuncios() {
         registro?.let { runCatching { nsd.unregisterService(it) } }
         registro = null
-        runCatching { servidor?.close() }
-        servidor = null
         anuncioBt?.let { runCatching { bt?.bluetoothLeAdvertiser?.stopAdvertising(it) } }
         anuncioBt = null
+    }
+
+    override fun cerrarMesa() {
+        callarAnuncios()
+        runCatching { servidor?.close() }
+        servidor = null
         runCatching { servidorBt?.close() }
         servidorBt = null
     }
@@ -149,6 +177,8 @@ class RedAndroid(private val ctx: Context) : Red {
     private class VistaBt(val mesa: MesaVista, var cuando: Long)
 
     private val porWifi = LinkedHashMap<String, MesaVista>()
+    /** Con qué nombre se anunció por última vez cada mesa de Wi-Fi. */
+    private val servicioDe = HashMap<String, String>()
     private val porBt = LinkedHashMap<String, VistaBt>()
     private var avisar: ((List<MesaVista>) -> Unit)? = null
     private var ultima: List<MesaVista>? = null
@@ -192,11 +222,15 @@ class RedAndroid(private val ctx: Context) : Red {
             private fun enHilo(f: () -> Unit) { principal.post { if (descubridor === this) f() } }
 
             override fun onServiceFound(i: NsdServiceInfo) = enHilo {
-                if (i.serviceName.startsWith(PREFIJO)) { fila.addLast(i to 0); siguiente() }
+                if (i.serviceName.startsWith(PREFIJO)) {
+                    servicioDe[etiquetaDe(i)] = i.serviceName
+                    fila.addLast(i to 0); siguiente()
+                }
             }
 
             override fun onServiceLost(i: NsdServiceInfo) = enHilo {
-                porWifi.remove(i.serviceName.removePrefix(PREFIJO).take(6)); publicar()
+                // Si ya se anunció de nuevo, este aviso es del anuncio viejo
+                if (servicioDe[etiquetaDe(i)] == i.serviceName) { servicioDe -= etiquetaDe(i); porWifi.remove(etiquetaDe(i)); publicar() }
             }
 
             @Suppress("DEPRECATION")
@@ -207,7 +241,7 @@ class RedAndroid(private val ctx: Context) : Red {
                 nsd.resolveService(i, object : NsdManager.ResolveListener {
                     override fun onServiceResolved(r: NsdServiceInfo) = enHilo {
                         ocupado = false
-                        mesaWifi(r)?.let { porWifi[it.etiqueta] = it; publicar() }
+                        if (servicioDe[etiquetaDe(i)] == i.serviceName) mesaWifi(r)?.let { porWifi[it.etiqueta] = it; publicar() }
                         siguiente()
                     }
 
@@ -225,15 +259,17 @@ class RedAndroid(private val ctx: Context) : Red {
             override fun onStopDiscoveryFailed(t: String, error: Int) {}
         }
         descubridor = d
-        nsd.discoverServices(TIPO, NsdManager.PROTOCOL_DNS_SD, d)
+        nsd.discoverServices(juego.tipo, NsdManager.PROTOCOL_DNS_SD, d)
     }
+
+    private fun etiquetaDe(i: NsdServiceInfo) = i.serviceName.removePrefix(PREFIJO).take(6)
 
     @Suppress("DEPRECATION")
     private fun mesaWifi(r: NsdServiceInfo): MesaVista? {
         fun dato(c: String) = r.attributes[c]?.toString(Charsets.UTF_8)
         val direccion = (if (Build.VERSION.SDK_INT >= 34) r.hostAddresses.firstOrNull { it is Inet4Address } else null) ?: r.host ?: return null
         return MesaVista(
-            etiqueta = r.serviceName.removePrefix(PREFIJO).take(6),
+            etiqueta = etiquetaDe(r),
             nombre = limpiarNombre(dato("n") ?: "").ifEmpty { "alguien" },
             color = dato("c")?.toIntOrNull() ?: 2,
             version = dato("v")?.toIntOrNull() ?: 0,
@@ -262,7 +298,7 @@ class RedAndroid(private val ctx: Context) : Red {
         }
         escaner = cb
         lector.startScan(
-            listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(UUID_MESA)).build()),
+            listOf(ScanFilter.Builder().setServiceUuid(uuidMesa).build()),
             ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
             cb,
         )
@@ -279,6 +315,7 @@ class RedAndroid(private val ctx: Context) : Red {
         avisar = null
         ultima = null
         porWifi.clear()
+        servicioDe.clear()
         porBt.clear()
     }
 
@@ -351,9 +388,7 @@ class RedAndroid(private val ctx: Context) : Red {
     private fun canal(s: BluetoothSocket) = Canal(s.inputStream, s.outputStream, false, s)
 
     private companion object {
-        const val TIPO = "_sobremesa._tcp"
         const val PREFIJO = "Sobremesa-"
-        val UUID_MESA: UUID = UUID.fromString("6f1d7c52-3a0e-4c4b-9a57-5b0be3e1a7c4")
         /** 0xFFFF: número reservado para quien no es fabricante registrado. */
         const val FABRICANTE = 0xFFFF
     }

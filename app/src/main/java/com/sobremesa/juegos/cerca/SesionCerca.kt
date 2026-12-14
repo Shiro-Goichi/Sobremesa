@@ -38,6 +38,8 @@ data class MesaVista(val etiqueta: String, val nombre: String, val color: Int, v
 /** Encontrarse y conectarse. Los avisos pueden llegar desde cualquier hilo. */
 interface Red {
     fun abrirMesa(a: Anuncio, alLlegar: (Canal) -> Unit)
+    /** Cambia lo que anuncia la mesa abierta, sin molestar a quien ya se conectó o va llegando. */
+    fun cambiarAnuncio(a: Anuncio)
     fun cerrarMesa()
     fun buscar(alCambiar: (List<MesaVista>) -> Unit)
     fun dejarDeBuscar()

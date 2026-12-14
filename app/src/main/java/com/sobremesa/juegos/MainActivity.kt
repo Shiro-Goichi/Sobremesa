@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.sobremesa.juegos.ajedrez.AjedrezPantalla
 import com.sobremesa.juegos.ajedrez.PrepararAjedrez
 import com.sobremesa.juegos.cerca.CercaPantalla
+import com.sobremesa.juegos.cerca.DominoCercaPantalla
 import com.sobremesa.juegos.domino.DominoPantalla
 import com.sobremesa.juegos.domino.PrepararDomino
 import com.sobremesa.juegos.domino.ReglasDomino
@@ -61,6 +62,7 @@ sealed interface Pantalla {
     data object PrepararAjedrez : Pantalla
     data object Ajedrez : Pantalla
     data object Cerca : Pantalla
+    data object DominoCerca : Pantalla
     data object Ajustes : Pantalla
     data object Historial : Pantalla
 }
@@ -79,7 +81,7 @@ fun SobremesaApp() {
     // Al abrir la app, la versión de prueba revisa si hay una nueva
     LaunchedEffect(Unit) { if (Actualizador.activo) Actualizador.buscar() }
 
-    BackHandler(enabled = pila.size > 1 && pila.last() != Pantalla.Solitario && pila.last() != Pantalla.Domino && pila.last() != Pantalla.Ajedrez && pila.last() != Pantalla.Cerca) { atras() }
+    BackHandler(enabled = pila.size > 1 && pila.last() != Pantalla.Solitario && pila.last() != Pantalla.Domino && pila.last() != Pantalla.Ajedrez && pila.last() != Pantalla.Cerca && pila.last() != Pantalla.DominoCerca) { atras() }
 
     Box(Modifier.fillMaxSize().fondoMadera().systemBarsPadding()) {
         AnimatedContent(
@@ -115,6 +117,7 @@ fun SobremesaApp() {
                 Pantalla.PrepararDomino -> PrepararDomino(
                     prefs = prefs,
                     alAtras = ::atras,
+                    alCerca = { ir(Pantalla.DominoCerca) },
                     alJugar = { nueva ->
                         if (nueva) {
                             prefs.abandonarDomino()
@@ -140,6 +143,7 @@ fun SobremesaApp() {
                 )
                 Pantalla.Ajedrez -> AjedrezPantalla(prefs = prefs, alSalir = ::alInicio)
                 Pantalla.Cerca -> CercaPantalla(prefs = prefs, alAtras = ::atras, alInicio = ::alInicio)
+                Pantalla.DominoCerca -> DominoCercaPantalla(prefs = prefs, alAtras = ::atras, alInicio = ::alInicio)
                 Pantalla.Ajustes -> AjustesPantalla(prefs = prefs, alAtras = ::atras)
                 Pantalla.Historial -> HistorialPantalla(prefs = prefs, alAtras = ::atras)
             }

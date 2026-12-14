@@ -1,13 +1,8 @@
 package com.sobremesa.juegos.cerca
 
-import android.app.Activity
-import android.bluetooth.BluetoothAdapter
-import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -59,9 +54,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.currentStateAsState
 import com.sobremesa.juegos.Preferencias
 import com.sobremesa.juegos.ajedrez.CABALLO
 import com.sobremesa.juegos.ajedrez.Etiqueta
@@ -77,15 +69,15 @@ import com.sobremesa.juegos.ui.RellenoCoral
 import com.sobremesa.juegos.ui.Selector
 import kotlinx.coroutines.delay
 
-private val RellenoAzul = Brush.verticalGradient(listOf(Color(0xFF3A9BD8), Color(0xFF1C5E94)))
-private val CantoAzul = Color(0xFF123F66)
+internal val RellenoAzul = Brush.verticalGradient(listOf(Color(0xFF3A9BD8), Color(0xFF1C5E94)))
+internal val CantoAzul = Color(0xFF123F66)
 internal val Verde = Color(0xFF7FD6A0)
 
 /** Todo lo de "Jugar cerca": menú, mesa, búsqueda y partida (según la fase de la sesión). */
 @Composable
 fun CercaPantalla(prefs: Preferencias, alAtras: () -> Unit, alInicio: () -> Unit) {
     val ctx = LocalContext.current.applicationContext
-    val red = remember { RedAndroid(ctx) }
+    val red = remember { RedAndroid(ctx, JuegoCerca.AJEDREZ) }
     val sesion = remember {
         val principal = Handler(Looper.getMainLooper())
         SesionCerca(
@@ -105,54 +97,11 @@ fun CercaPantalla(prefs: Preferencias, alAtras: () -> Unit, alInicio: () -> Unit
         onDispose { vista.keepScreenOn = false }
     }
 
-    // ---------- Permiso y encendido de Bluetooth ----------
-    var estadoBt by remember { mutableStateOf(red.estadoBluetooth()) }
-    val ciclo by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    LaunchedEffect(ciclo) {
-        if (!ciclo.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
-        // Al volver a la app, tal vez ya se prendió o se apagó
-        val ahora = red.estadoBluetooth()
-        if (ahora != estadoBt) { estadoBt = ahora; sesion.reiniciarRed() }
-    }
-    var pendiente by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val pedirPermiso = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        estadoBt = red.estadoBluetooth()
-        // Con permiso o sin él se sigue: sin Bluetooth queda el Wi-Fi
-        val hacer = pendiente
-        pendiente = null
-        if (hacer != null) hacer() else sesion.reiniciarRed()
-    }
-    val encender = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        if (r.resultCode == Activity.RESULT_OK) { estadoBt = red.estadoBluetooth(); sesion.reiniciarRed() }
-    }
-    fun arreglarBt() {
-        when (red.estadoBluetooth()) {
-            EstadoBluetooth.SIN_PERMISO -> pedirPermiso.launch(PERMISOS_BLUETOOTH)
-            EstadoBluetooth.APAGADO -> runCatching { encender.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }
-            else -> {}
-        }
-    }
-
-    // ---------- Nombre ----------
-    var editarNombre by remember { mutableStateOf(false) }
-    var trasNombre by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var yaPedi by remember { mutableStateOf(false) }
-
-    /** Antes de conectarse: que haya nombre, y pedir el permiso de Bluetooth una vez. */
-    fun preparar(accion: () -> Unit) {
-        val conPermiso: () -> Unit = {
-            if (red.estadoBluetooth() == EstadoBluetooth.SIN_PERMISO && !yaPedi) {
-                yaPedi = true
-                pendiente = accion
-                pedirPermiso.launch(PERMISOS_BLUETOOTH)
-            } else accion()
-        }
-        if (prefs.nombre.isEmpty()) { trasNombre = conPermiso; editarNombre = true } else conPermiso()
-    }
+    val prep = rememberPreparativos(prefs, red, sesion::reiniciarRed)
 
     BackHandler(enabled = sesion.fase != Fase.JUGANDO) {
         when {
-            editarNombre -> { editarNombre = false; trasNombre = null }
+            prep.editando -> prep.cerrarNombre()
             sesion.fase == Fase.MENU -> alAtras()
             sesion.fase == Fase.CONECTANDO -> sesion.cancelarUnion()
             sesion.fase == Fase.SOLICITUD -> sesion.rechazar()
@@ -165,26 +114,16 @@ fun CercaPantalla(prefs: Preferencias, alAtras: () -> Unit, alInicio: () -> Unit
         when (sesion.fase) {
             Fase.MENU -> MenuCerca(
                 prefs, alAtras,
-                alNombre = { editarNombre = true },
-                alCrear = { preparar { sesion.crearMesa(prefs.nombre, prefs.ajedrezColor) } },
-                alUnirme = { preparar { sesion.buscarMesas(prefs.nombre) } },
-                alSeguir = { g -> preparar { sesion.seguirGuardada(prefs.nombre, g) } },
+                alNombre = prep::abrirNombre,
+                alCrear = { prep.preparar { sesion.crearMesa(prefs.nombre, prefs.ajedrezColor) } },
+                alUnirme = { prep.preparar { sesion.buscarMesas(prefs.nombre) } },
+                alSeguir = { g -> prep.preparar { sesion.seguirGuardada(prefs.nombre, g) } },
             )
-            Fase.ESPERANDO, Fase.SOLICITUD -> MesaCreada(prefs, sesion, estadoBt, ::arreglarBt)
-            Fase.BUSCANDO, Fase.CONECTANDO -> MesasCerca(sesion, estadoBt, ::arreglarBt)
-            Fase.JUGANDO -> sesion.juego?.let { PartidaCerca(prefs, sesion, it, estadoBt, ::arreglarBt, alInicio) }
+            Fase.ESPERANDO, Fase.SOLICITUD -> MesaCreada(prefs, sesion, prep.estadoBt, prep::arreglarBt)
+            Fase.BUSCANDO, Fase.CONECTANDO -> MesasCerca(sesion, prep.estadoBt, prep::arreglarBt)
+            Fase.JUGANDO -> sesion.juego?.let { PartidaCerca(prefs, sesion, it, prep.estadoBt, prep::arreglarBt, alInicio) }
         }
-        if (editarNombre) EditarNombre(
-            prefs.nombre,
-            alCerrar = { editarNombre = false; trasNombre = null },
-            alListo = { n ->
-                prefs.cambiarNombre(n)
-                editarNombre = false
-                val hacer = trasNombre
-                trasNombre = null
-                if (prefs.nombre.isNotEmpty()) hacer?.invoke()
-            },
-        )
+        prep.Ventana()
     }
 }
 
@@ -257,7 +196,7 @@ private fun MenuCerca(
 }
 
 @Composable
-private fun Opcion(icono: String, titulo: String, detalle: String, coral: Boolean, onClick: () -> Unit) {
+internal fun Opcion(icono: String, titulo: String, detalle: String, coral: Boolean, onClick: () -> Unit) {
     Boton3D(
         onClick, Modifier.fillMaxWidth().heightIn(min = 72.dp),
         relleno = if (coral) RellenoCoral else RellenoAzul, canto = if (coral) Col.CoralCanto else CantoAzul,
@@ -274,7 +213,7 @@ private fun Opcion(icono: String, titulo: String, detalle: String, coral: Boolea
 }
 
 @Composable
-private fun Via(icono: String, titulo: String, detalle: String, modifier: Modifier) {
+internal fun Via(icono: String, titulo: String, detalle: String, modifier: Modifier) {
     Column(
         modifier.background(Color.Black.copy(alpha = 0.2f), RoundedCornerShape(12.dp)).padding(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -295,7 +234,7 @@ internal fun Nota(texto: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun EditarNombre(actual: String, alCerrar: () -> Unit, alListo: (String) -> Unit) {
+internal fun EditarNombre(actual: String, alCerrar: () -> Unit, alListo: (String) -> Unit) {
     var texto by remember { mutableStateOf(actual) }
     Box(Modifier.fillMaxSize().imePadding()) {
         Letrero(onFuera = alCerrar) {
@@ -351,7 +290,7 @@ private fun MesaCreada(prefs: Preferencias, sesion: SesionCerca, estadoBt: Estad
 }
 
 @Composable
-private fun Centrado(texto: String, tam: Int, color: Color, negrita: Boolean = false) {
+internal fun Centrado(texto: String, tam: Int, color: Color, negrita: Boolean = false) {
     Text(
         texto, Modifier.fillMaxWidth().padding(vertical = 3.dp), textAlign = TextAlign.Center, color = color,
         fontSize = tam.sp, lineHeight = (tam + 6).sp, fontWeight = if (negrita) FontWeight.Bold else FontWeight.Normal,

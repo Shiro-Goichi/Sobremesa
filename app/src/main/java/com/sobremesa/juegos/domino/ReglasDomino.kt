@@ -13,12 +13,16 @@ data class Ficha(val a: Int, val b: Int) {
     fun otro(n: Int) = if (a == n) b else a
 }
 
+/** Una ficha de otro jugador: se sabe que está, pero no cuál es. */
+val TAPADA = Ficha(-1, -1)
+
 fun ficha(x: Int, y: Int) = if (x <= y) Ficha(x, y) else Ficha(y, x)
 
 /** Ficha puesta en la mesa, con sus números en el orden de la cadena (izquierda → derecha). */
 data class Puesta(val f: Ficha, val izq: Int, val der: Int)
 
-enum class Modo { UNO, PAREJAS }
+/** UNO: tú contra la compu. PAREJAS: 2 contra 2. LIBRE: de 2 a 4, cada quien para sí (al jugar cerca). */
+enum class Modo { UNO, PAREJAS, LIBRE }
 enum class Lado { IZQ, DER }
 
 /** Cómo terminó una mano. [ganador] es el equipo (-1 = empate en tranque). */
@@ -27,7 +31,7 @@ data class ResultadoMano(val ganador: Int, val puntos: Int, val tranque: Boolean
 /**
  * Estado completo de una partida.
  * Jugadores: 0 = tú. En parejas: 1 = rival de la derecha, 2 = tu compa, 3 = rival de la izquierda.
- * Equipos: en 1 contra 1, cada quien el suyo; en parejas, 0 = nosotros (0 y 2) y 1 = ellos (1 y 3).
+ * Equipos: en 1 contra 1 y en LIBRE, cada quien el suyo; en parejas, 0 = nosotros (0 y 2) y 1 = ellos (1 y 3).
  */
 data class EstadoDomino(
     val modo: Modo,
@@ -47,9 +51,33 @@ data class EstadoDomino(
     val avisos: List<String> = List(manos.size) { "" }, // globo de cada jugador
 ) {
     val jugadores: Int get() = manos.size
-    fun equipo(j: Int) = if (modo == Modo.UNO) j else j % 2
+    val equipos: Int get() = if (modo == Modo.PAREJAS) 2 else jugadores
+    fun equipo(j: Int) = if (modo == Modo.PAREJAS) j % 2 else j
     val izq: Int? get() = cadena.firstOrNull()?.izq
     val der: Int? get() = cadena.lastOrNull()?.der
+
+    /**
+     * La partida como la ve el jugador [k], sentado en el lugar 0. Las fichas de los
+     * demás y las del montón van tapadas, y solo se destapan al terminar la mano.
+     */
+    fun vistaDe(k: Int): EstadoDomino {
+        val n = jugadores
+        fun <T> girar(l: List<T>, desde: Int) = l.indices.map { l[(it + desde) % l.size] }
+        fun lugar(j: Int) = if (j < 0) j else (j - k + n) % n
+        val giroEquipo = if (modo == Modo.PAREJAS) k % 2 else k
+        return copy(
+            manos = girar(manos, k).mapIndexed { i, m -> if (i == 0 || resultado != null) m else m.map { TAPADA } },
+            monton = monton.map { TAPADA },
+            turno = lugar(turno),
+            salida = if (turno == k) salida else null,
+            noTiene = List(n) { emptySet() },
+            puntos = girar(puntos, giroEquipo), manosGanadas = girar(manosGanadas, giroEquipo),
+            resultado = resultado?.let {
+                it.copy(ganador = if (it.ganador < 0) -1 else (it.ganador - giroEquipo + equipos) % equipos, cerro = lugar(it.cerro))
+            },
+            avisos = girar(avisos, k),
+        )
+    }
 
     /** Equipo que ganó la partida, -1 si quedó empatada, o null si sigue. */
     val ganadorPartida: Int?
@@ -75,18 +103,21 @@ object ReglasDomino {
 
     fun todas(): List<Ficha> = (0..6).flatMap { a -> (a..6).map { b -> Ficha(a, b) } }
 
-    fun nuevaPartida(modo: Modo, nivel: Int, meta: Int, azar: Random = Random.Default): EstadoDomino =
-        repartir(modo, nivel, meta, empieza = null, azar = azar)
+    /** [jugadores] solo se elige en LIBRE (de 2 a 4). */
+    fun nuevaPartida(modo: Modo, nivel: Int, meta: Int, azar: Random = Random.Default, jugadores: Int = 3): EstadoDomino {
+        val n = when (modo) { Modo.UNO -> 2; Modo.PAREJAS -> 4; Modo.LIBRE -> jugadores }
+        require(n in 2..4)
+        return repartir(modo, n, nivel, meta, empieza = null, azar = azar)
+    }
 
     /** Revuelve y reparte 7 fichas a cada quien. */
     private fun repartir(
-        modo: Modo, nivel: Int, meta: Int, empieza: Int?, azar: Random,
-        puntos: List<Int> = listOf(0, 0), numMano: Int = 1, manosGanadas: List<Int> = listOf(0, 0),
+        modo: Modo, n: Int, nivel: Int, meta: Int, empieza: Int?, azar: Random,
+        puntos: List<Int> = ceros(modo, n), numMano: Int = 1, manosGanadas: List<Int> = ceros(modo, n),
     ): EstadoDomino {
-        val n = if (modo == Modo.UNO) 2 else 4
         val revueltas = todas().shuffled(azar)
         val manos = (0 until n).map { j -> ordenar(revueltas.subList(j * 7, j * 7 + 7)) }
-        val monton = if (modo == Modo.UNO) revueltas.drop(14) else emptyList()
+        val monton = revueltas.drop(n * 7)
         var turno = empieza ?: 0
         var salida: Ficha? = null
         if (empieza == null) {
@@ -103,13 +134,15 @@ object ReglasDomino {
         )
     }
 
+    private fun ceros(modo: Modo, n: Int) = List(if (modo == Modo.PAREJAS) 2 else n) { 0 }
+
     private fun ordenar(l: List<Ficha>) = l.sortedWith(compareBy({ it.a }, { it.b }))
 
     /** Siguiente mano: sale quien cerró la anterior (o el de menos puntos si hubo tranque). */
     fun siguienteMano(e: EstadoDomino, azar: Random = Random.Default): EstadoDomino {
         val r = e.resultado ?: return e
         val empieza = if (r.cerro >= 0) r.cerro else e.turno
-        return repartir(e.modo, e.nivel, e.meta, empieza, azar, e.puntos, e.numMano + 1, e.manosGanadas)
+        return repartir(e.modo, e.jugadores, e.nivel, e.meta, empieza, azar, e.puntos, e.numMano + 1, e.manosGanadas)
     }
 
     /** Puntas donde cabe una ficha. */
@@ -128,7 +161,7 @@ object ReglasDomino {
     fun jugables(e: EstadoDomino, j: Int = e.turno) = e.manos[j].filter { lados(e, it).isNotEmpty() }
 
     fun puedeRobar(e: EstadoDomino) =
-        e.resultado == null && e.modo == Modo.UNO && e.monton.isNotEmpty() && jugables(e).isEmpty()
+        e.resultado == null && e.modo != Modo.PAREJAS && e.monton.isNotEmpty() && jugables(e).isEmpty()
 
     fun puedePasar(e: EstadoDomino) =
         e.resultado == null && jugables(e).isEmpty() && (e.modo == Modo.PAREJAS || e.monton.isEmpty())
@@ -199,20 +232,15 @@ object ReglasDomino {
 
     /** Cierra la mano y reparte los puntos. [cerro] = quien dominó, o -1 si fue tranque. */
     private fun terminar(e: EstadoDomino, cerro: Int): EstadoDomino {
-        val equipos = if (e.modo == Modo.UNO) 2 else 2
-        val porEquipo = List(equipos) { t -> (0 until e.jugadores).filter { e.equipo(it) == t }.sumOf { puntosEnMano(e, it) } }
-        val ganador: Int
-        val puntos: Int
-        if (cerro >= 0) {
-            ganador = e.equipo(cerro)
-            puntos = porEquipo[1 - ganador]
-        } else if (porEquipo[0] == porEquipo[1]) {
-            ganador = -1
-            puntos = 0
-        } else {
-            ganador = if (porEquipo[0] < porEquipo[1]) 0 else 1
-            puntos = porEquipo[1 - ganador]
+        val porEquipo = List(e.equipos) { t -> (0 until e.jugadores).filter { e.equipo(it) == t }.sumOf { puntosEnMano(e, it) } }
+        val menos = porEquipo.min()
+        val ganador = when {
+            cerro >= 0 -> e.equipo(cerro)
+            porEquipo.count { it == menos } > 1 -> -1 // tranque empatado
+            else -> porEquipo.indexOf(menos)
         }
+        // Se lleva lo que les quedó a todos los rivales
+        val puntos = if (ganador < 0) 0 else porEquipo.sum() - porEquipo[ganador]
         // En tranque sale después el jugador del equipo ganador con menos puntos
         val quienSale = if (cerro >= 0) cerro else if (ganador >= 0)
             (0 until e.jugadores).filter { e.equipo(it) == ganador }.minBy { puntosEnMano(e, it) } else -1
@@ -272,9 +300,9 @@ object ReglasDomino {
 
 /** Convierte la partida en texto corto para guardarla en el teléfono. */
 object GuardadoDomino {
-    private fun f(x: Ficha) = "${x.a}${x.b}"
+    private fun f(x: Ficha) = if (x == TAPADA) "xx" else "${x.a}${x.b}"
     private fun lista(l: List<Ficha>) = l.joinToString(" ") { f(it) }
-    private fun leerFicha(s: String) = Ficha(s[0].digitToInt(), s[1].digitToInt())
+    private fun leerFicha(s: String) = if (s == "xx") TAPADA else Ficha(s[0].digitToInt(), s[1].digitToInt())
     private fun leerLista(s: String) = if (s.isBlank()) emptyList() else s.split(" ").map(::leerFicha)
 
     fun aTexto(e: EstadoDomino): String = listOf(
