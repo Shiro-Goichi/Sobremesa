@@ -69,6 +69,8 @@ import com.sobremesa.juegos.ui.TELAS
 import com.sobremesa.juegos.ui.TextoBoton
 import com.sobremesa.juegos.ui.fieltro
 import com.sobremesa.juegos.ui.fondoMadera
+import com.sobremesa.juegos.ui.marca
+import com.sobremesa.juegos.ui.BotonAprender
 import kotlinx.coroutines.delay
 
 private val NIVELES = listOf("Fácil", "Medio", "Difícil")
@@ -122,7 +124,7 @@ class JuegoDomino(
 // ------------------------------- PREPARAR -------------------------------
 
 @Composable
-fun PrepararDomino(prefs: Preferencias, alAtras: () -> Unit, alCerca: () -> Unit, alJugar: (nueva: Boolean) -> Unit) {
+fun PrepararDomino(prefs: Preferencias, alAtras: () -> Unit, alCerca: () -> Unit, alAprender: () -> Unit, alJugar: (nueva: Boolean) -> Unit) {
     var verReglas by remember { mutableStateOf(false) }
     val flota by rememberInfiniteTransition(label = "flota").animateFloat(
         0f, -6f, infiniteRepeatable(tween(1500), RepeatMode.Reverse), label = "y",
@@ -178,6 +180,7 @@ fun PrepararDomino(prefs: Preferencias, alAtras: () -> Unit, alCerca: () -> Unit
             Boton3D(
                 onClick = alCerca, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), relleno = RellenoAzul, canto = CantoAzul,
             ) { TextoBoton("📶 Jugar con gente cerca", 14) }
+            BotonAprender(alAprender)
             Text(
                 if (verReglas) "📖 Ocultar reglas" else "📖 Cómo se juega",
                 Modifier.fillMaxWidth().clickable { verReglas = !verReglas }.padding(12.dp),
@@ -207,9 +210,18 @@ private fun Etiqueta(texto: String) {
 // ------------------------------- JUEGO -------------------------------
 
 @Composable
-fun DominoPantalla(prefs: Preferencias, alSalir: () -> Unit) {
+fun DominoPantalla(
+    prefs: Preferencias,
+    alSalir: () -> Unit,
+    /** Partida armada para el tutorial (no se guarda); null = partida normal. */
+    practica: JuegoDomino? = null,
+    /** En el tutorial la compu solo juega cuando el paso lo pide. */
+    compuPuede: Boolean = true,
+    /** Lo que va encima de la mesa (la capa del tutorial). */
+    encima: @Composable () -> Unit = {},
+) {
     val juego = remember {
-        JuegoDomino(
+        practica ?: JuegoDomino(
             prefs.partidaDomino ?: ReglasDomino.nuevaPartida(prefs.modoDomino(), prefs.dominoNivel, prefs.dominoMeta),
             guardar = prefs::guardarDomino,
             alTerminarPartida = { g ->
@@ -249,14 +261,14 @@ fun DominoPantalla(prefs: Preferencias, alSalir: () -> Unit) {
         }
     }
 
-    BackHandler { pausado = !pausado }
+    BackHandler { if (practica != null) alSalir() else pausado = !pausado }
     val ciclo by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val activa = ciclo.isAtLeast(Lifecycle.State.RESUMED)
-    LaunchedEffect(activa) { if (!activa) pausado = true }
+    LaunchedEffect(activa) { if (!activa && practica == null) pausado = true }
 
     // Turno de la computadora
-    LaunchedEffect(e, pausado, activa) {
-        if (pausado || !activa || e.resultado != null || e.turno == 0) return@LaunchedEffect
+    LaunchedEffect(e, pausado, activa, compuPuede) {
+        if (pausado || !activa || !compuPuede || e.resultado != null || e.turno == 0) return@LaunchedEffect
         delay(if (e.avisos[e.turno].startsWith("Robó")) 450 else 900)
         juego.hacer(ReglasDomino.decidir(e))
     }
@@ -266,12 +278,12 @@ fun DominoPantalla(prefs: Preferencias, alSalir: () -> Unit) {
         Column(Modifier.fillMaxSize()) {
             Barra(
                 if (e.modo == Modo.UNO) "Dominó" else "Dominó en parejas",
-                izquierda = { BotonRedondo("⏸", "Pausa") { pausado = true } },
+                izquierda = { BotonRedondo("⏸", "Pausa") { if (practica != null) alSalir() else pausado = true } },
             )
             Marcador(e)
 
             // Rival (1 contra 1) o compa (parejas) arriba
-            if (e.modo == Modo.UNO) Jugador(juego, 1, "🤖", "Compu · ${NIVELES[e.nivel]}", DorsoRival)
+            if (e.modo == Modo.UNO) Box(Modifier.marca("compu")) { Jugador(juego, 1, "🤖", "Compu · ${NIVELES[e.nivel]}", DorsoRival) }
             else Jugador(juego, 2, "🧑", "Tu compa", DorsoCompa)
 
             // Mesa de fieltro
@@ -281,6 +293,7 @@ fun DominoPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .marca("mesa")
                     .shadow(12.dp, RoundedCornerShape(20.dp))
                     .background(Col.MaderaClara, RoundedCornerShape(20.dp))
                     .padding(6.dp)
@@ -328,11 +341,11 @@ fun DominoPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (e.modo == Modo.UNO && e.monton.isNotEmpty()) {
-                    Herramienta("🀰", "Robar", Modifier.weight(1f), miTurno && ReglasDomino.puedeRobar(e)) { hacer(Accion.Robar) }
+                    Herramienta("🀰", "Robar", Modifier.weight(1f).marca("robar"), miTurno && ReglasDomino.puedeRobar(e)) { hacer(Accion.Robar) }
                 } else {
                     Herramienta("⏭", "Pasar", Modifier.weight(1f), miTurno && ReglasDomino.puedePasar(e)) { hacer(Accion.Pasar) }
                 }
-                if (prefs.pistas) {
+                if (prefs.pistas && practica == null) {
                     Herramienta("💡", "Pista", Modifier.weight(1f), miTurno) {
                         when (val p = ReglasDomino.pista(e)) {
                             is Accion.Jugar -> { elegida = p.f; ladosPista = listOf(p.lado) }
@@ -344,6 +357,8 @@ fun DominoPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                 Herramienta("📜", "Jugadas", Modifier.weight(1f)) { verJugadas = true }
             }
         }
+
+        encima()
 
         // Ventanas encima
         val fin = e.ganadorPartida
@@ -503,6 +518,7 @@ internal fun Atril(e: EstadoDomino, elegida: Ficha?, miTurno: Boolean, alTocar: 
                     f.a, f.b, 24.dp, true,
                     Modifier
                         .offset(y = sube)
+                        .marca("ficha${f.a}${f.b}")
                         .alpha(if (!miTurno || cabe) 1f else 0.5f)
                         .clickable(null, null) { tocar(f) },
                     borde = if (f == elegida) Col.Oro else if (cabe) Col.Oro.copy(alpha = 0.45f) else null,

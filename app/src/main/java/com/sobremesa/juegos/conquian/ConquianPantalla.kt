@@ -1,6 +1,8 @@
 package com.sobremesa.juegos.conquian
 
 import androidx.activity.compose.BackHandler
+import com.sobremesa.juegos.ui.BotonAprender
+import com.sobremesa.juegos.ui.marca
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -142,7 +144,7 @@ private fun ListaReglas() {
 }
 
 @Composable
-fun PrepararConquian(prefs: Preferencias, alAtras: () -> Unit, alCerca: () -> Unit, alJugar: (nueva: Boolean) -> Unit) {
+fun PrepararConquian(prefs: Preferencias, alAtras: () -> Unit, alCerca: () -> Unit, alAprender: () -> Unit, alJugar: (nueva: Boolean) -> Unit) {
     var verReglas by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Barra("Conquián", izquierda = { BotonRedondo("←", "Atrás", alAtras) })
@@ -191,6 +193,7 @@ fun PrepararConquian(prefs: Preferencias, alAtras: () -> Unit, alCerca: () -> Un
             Boton3D(
                 onClick = alCerca, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), relleno = RellenoAzul, canto = CantoAzul,
             ) { TextoBoton("📶 Jugar con gente cerca", 14) }
+            BotonAprender(alAprender)
             Text(
                 if (verReglas) "📖 Ocultar reglas" else "📖 Cómo se juega",
                 Modifier.fillMaxWidth().clickable { verReglas = !verReglas }.padding(12.dp),
@@ -305,10 +308,17 @@ internal fun SonarCartas(e: EstadoConquian, prefs: Preferencias, sonidos: Sonido
 }
 
 @Composable
-fun ConquianPantalla(prefs: Preferencias, alSalir: () -> Unit) {
+fun ConquianPantalla(
+    prefs: Preferencias,
+    alSalir: () -> Unit,
+    /** Partida armada para el tutorial (no se guarda); null = partida normal. */
+    practica: JuegoConquian? = null,
+    /** Lo que va encima de la mesa (la capa del tutorial). */
+    tutorial: @Composable () -> Unit = {},
+) {
     val sonidos = rememberSonidos()
     val juego = remember {
-        JuegoConquian(
+        practica ?: JuegoConquian(
             prefs.partidaConquian ?: ReglasConquian.nuevaPartida(prefs.opcionesConquian()),
             guardar = prefs::guardarConquian,
             alTerminar = { g -> if (g == 0) prefs.registrarGanada("conquian", 0, 0) else if (g > 0) prefs.registrarPerdida("conquian") },
@@ -322,7 +332,7 @@ fun ConquianPantalla(prefs: Preferencias, alSalir: () -> Unit) {
 
     val ciclo by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val activa = ciclo.isAtLeast(Lifecycle.State.RESUMED)
-    LaunchedEffect(activa) { if (!activa) pausado = true }
+    LaunchedEffect(activa) { if (!activa && practica == null) pausado = true }
 
     // Turno de la compu. En el reclamo las compus contestan primero y luego esperan tu respuesta.
     val paso = remember(e) { ReglasConquian.avanzar(e, humano = 0) }
@@ -348,7 +358,9 @@ fun ConquianPantalla(prefs: Preferencias, alSalir: () -> Unit) {
         e, prefs, vistas,
         titulo = if (e.jugadores == 4) "Conquián · La basura" else "Conquián con ${e.jugadores}",
         puedeJugar = !pausado && activa, relojManda = true,
-        hacer = ::hacer, alMenu = { pausado = true }, alAtras = { pausado = !pausado },
+        hacer = ::hacer,
+        alMenu = { if (practica != null) alSalir() else pausado = true },
+        alAtras = { if (practica != null) alSalir() else pausado = !pausado },
         fin = { FinMano(e) { if (e.terminada) BotonPrincipal("Otra partida") { juego.nuevaPartida() } else BotonPrincipal("Siguiente mano") { juego.siguienteMano() }; BotonSecundario("Salir al inicio", alSalir) } },
     ) {
         when {
@@ -366,6 +378,7 @@ fun ConquianPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                 BotonSecundario("Partida nueva") { pausado = false; confirmarNueva = true }
                 BotonSecundario("Salir al inicio", alSalir)
             }
+            else -> tutorial()
         }
     }
 }
@@ -448,7 +461,7 @@ internal fun TableroConquian(
                         )
                     }
                 }
-                Mesa(e, vistas, prefs, bajita, Modifier.weight(1f)) { if (yo) jugar(Jugada.Sacar) }
+                Mesa(e, vistas, prefs, bajita, Modifier.weight(1f).marca("mesa")) { if (yo) jugar(Jugada.Sacar) }
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = if (bajita) 28.dp else 36.dp).padding(horizontal = 14.dp, vertical = 3.dp),
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
@@ -470,12 +483,12 @@ internal fun TableroConquian(
                     conexion?.let { Box(Modifier.padding(start = 8.dp)) { it() } }
                 }
                 val orden = miOrden.filter { it in e.manos[0] } + e.manos[0].filter { it !in miOrden }
-                Mano(
+                Box(Modifier.marca("mano")) { Mano(
                     if (vistas != null) orden.take(vistas[0]) else orden, e.espera == 0, elegidas, bajita, repartiendo,
                     alTocar = { tocar(it) },
                     alMover = { c, a -> miOrden = orden.toMutableList().apply { remove(c); add(a.coerceIn(0, size), c) } },
-                )
-                Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ) }
+                Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 12.dp).marca("acciones"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     when {
                         repartiendo -> Accion("Repartiendo…", false) {}
                         e.fase == F.CAMBIO && yaCambie -> Accion("Esperando…", false) {}

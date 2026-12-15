@@ -32,6 +32,10 @@ import com.sobremesa.juegos.cerca.DominoCercaPantalla
 import com.sobremesa.juegos.conquian.ConquianPantalla
 import com.sobremesa.juegos.conquian.PrepararConquian
 import com.sobremesa.juegos.conquian.ReglasConquian
+import com.sobremesa.juegos.domino.AprenderDomino
+import com.sobremesa.juegos.ajedrez.AprenderAjedrez
+import com.sobremesa.juegos.conquian.AprenderConquian
+import com.sobremesa.juegos.solitario.AprenderSolitario
 import com.sobremesa.juegos.domino.DominoPantalla
 import com.sobremesa.juegos.domino.PrepararDomino
 import com.sobremesa.juegos.domino.ReglasDomino
@@ -63,6 +67,8 @@ sealed interface Pantalla {
     data object Solitario : Pantalla
     data object PrepararDomino : Pantalla
     data object Domino : Pantalla
+    /** Tutorial de un juego ("solitario", "domino", "ajedrez", "conquian"); [preguntar] = salió solo la primera vez. */
+    data class Aprender(val juego: String, val preguntar: Boolean) : Pantalla
     data object PrepararAjedrez : Pantalla
     data object Ajedrez : Pantalla
     data object PrepararConquian : Pantalla
@@ -83,12 +89,35 @@ fun SobremesaApp() {
     fun ir(p: Pantalla) { pila.add(p) }
     fun atras() { if (pila.size > 1) pila.removeAt(pila.lastIndex) }
     fun alInicio() { pila.clear(); pila.add(Pantalla.Inicio) }
+    // Cambia la pantalla de preparar por la partida del juego
+    fun jugar(juego: String, nueva: Boolean) {
+        if (nueva) when (juego) {
+            "solitario" -> { prefs.abandonarSolitario(); prefs.guardarSolitario(Reglas.nueva(prefs.robar3)) }
+            "domino" -> { prefs.abandonarDomino(); prefs.guardarDomino(ReglasDomino.nuevaPartida(prefs.modoDomino(), prefs.dominoNivel, prefs.dominoMeta)) }
+            "ajedrez" -> { prefs.abandonarAjedrez(); prefs.guardarAjedrez(prefs.nuevaAjedrez()) }
+            "conquian" -> { prefs.abandonarConquian(); prefs.guardarConquian(ReglasConquian.nuevaPartida(prefs.opcionesConquian())) }
+        }
+        pila.removeAt(pila.lastIndex)
+        ir(
+            when (juego) {
+                "solitario" -> Pantalla.Solitario
+                "domino" -> Pantalla.Domino
+                "ajedrez" -> Pantalla.Ajedrez
+                else -> Pantalla.Conquian
+            }
+        )
+    }
+    // Botón "Jugar": la primera vez de cada juego, antes ofrece el tutorial
+    fun alJugar(juego: String): (Boolean) -> Unit = { nueva ->
+        if (nueva && !prefs.aprendio(juego)) ir(Pantalla.Aprender(juego, true)) else jugar(juego, nueva)
+    }
+    fun alAprender(juego: String): () -> Unit = { ir(Pantalla.Aprender(juego, false)) }
 
     // En el juego, "atrás" abre la pausa (lo maneja la pantalla del juego)
     // Al abrir la app, la versión de prueba revisa si hay una nueva
     LaunchedEffect(Unit) { if (Actualizador.activo) Actualizador.buscar() }
 
-    BackHandler(enabled = pila.size > 1 && pila.last() != Pantalla.Solitario && pila.last() != Pantalla.Domino && pila.last() != Pantalla.Ajedrez && pila.last() != Pantalla.Cerca && pila.last() != Pantalla.DominoCerca && pila.last() != Pantalla.Conquian && pila.last() != Pantalla.ConquianCerca) { atras() }
+    BackHandler(enabled = pila.size > 1 && pila.last() != Pantalla.Solitario && pila.last() != Pantalla.Domino && pila.last() !is Pantalla.Aprender && pila.last() != Pantalla.Ajedrez && pila.last() != Pantalla.Cerca && pila.last() != Pantalla.DominoCerca && pila.last() != Pantalla.Conquian && pila.last() != Pantalla.ConquianCerca) { atras() }
 
     Box(Modifier.fillMaxSize().fondoMadera().systemBarsPadding()) {
         AnimatedContent(
@@ -113,56 +142,47 @@ fun SobremesaApp() {
                 Pantalla.PrepararSolitario -> PrepararSolitario(
                     prefs = prefs,
                     alAtras = ::atras,
-                    alJugar = { nueva ->
-                        if (nueva) {
-                            prefs.abandonarSolitario()
-                            prefs.guardarSolitario(Reglas.nueva(prefs.robar3))
-                        }
-                        pila.removeAt(pila.lastIndex)
-                        ir(Pantalla.Solitario)
-                    },
+                    alAprender = alAprender("solitario"),
+                    alJugar = alJugar("solitario"),
                 )
                 Pantalla.Solitario -> SolitarioPantalla(prefs = prefs, alSalir = ::alInicio)
                 Pantalla.PrepararDomino -> PrepararDomino(
                     prefs = prefs,
                     alAtras = ::atras,
                     alCerca = { ir(Pantalla.DominoCerca) },
-                    alJugar = { nueva ->
-                        if (nueva) {
-                            prefs.abandonarDomino()
-                            prefs.guardarDomino(ReglasDomino.nuevaPartida(prefs.modoDomino(), prefs.dominoNivel, prefs.dominoMeta))
-                        }
-                        pila.removeAt(pila.lastIndex)
-                        ir(Pantalla.Domino)
-                    },
+                    alAprender = alAprender("domino"),
+                    alJugar = alJugar("domino"),
                 )
                 Pantalla.Domino -> DominoPantalla(prefs = prefs, alSalir = ::alInicio)
+                is Pantalla.Aprender -> {
+                    // Al salir o al terminar ya no vuelve a salir solo
+                    val salir = { prefs.marcarAprendido(p.juego); atras() }
+                    val aJugar = {
+                        prefs.marcarAprendido(p.juego)
+                        atras() // quita el tutorial; queda la pantalla de preparar
+                        jugar(p.juego, true)
+                    }
+                    when (p.juego) {
+                        "solitario" -> AprenderSolitario(prefs, p.preguntar, salir, aJugar)
+                        "domino" -> AprenderDomino(prefs, p.preguntar, salir, aJugar)
+                        "ajedrez" -> AprenderAjedrez(prefs, p.preguntar, salir, aJugar)
+                        else -> AprenderConquian(prefs, p.preguntar, salir, aJugar)
+                    }
+                }
                 Pantalla.PrepararAjedrez -> PrepararAjedrez(
                     prefs = prefs,
                     alAtras = ::atras,
                     alCerca = { ir(Pantalla.Cerca) },
-                    alJugar = { nueva ->
-                        if (nueva) {
-                            prefs.abandonarAjedrez()
-                            prefs.guardarAjedrez(prefs.nuevaAjedrez())
-                        }
-                        pila.removeAt(pila.lastIndex)
-                        ir(Pantalla.Ajedrez)
-                    },
+                    alAprender = alAprender("ajedrez"),
+                    alJugar = alJugar("ajedrez"),
                 )
                 Pantalla.Ajedrez -> AjedrezPantalla(prefs = prefs, alSalir = ::alInicio)
                 Pantalla.PrepararConquian -> PrepararConquian(
                     prefs = prefs,
                     alAtras = ::atras,
                     alCerca = { ir(Pantalla.ConquianCerca) },
-                    alJugar = { nueva ->
-                        if (nueva) {
-                            prefs.abandonarConquian()
-                            prefs.guardarConquian(ReglasConquian.nuevaPartida(prefs.opcionesConquian()))
-                        }
-                        pila.removeAt(pila.lastIndex)
-                        ir(Pantalla.Conquian)
-                    },
+                    alAprender = alAprender("conquian"),
+                    alJugar = alJugar("conquian"),
                 )
                 Pantalla.Conquian -> ConquianPantalla(prefs = prefs, alSalir = ::alInicio)
                 Pantalla.Cerca -> CercaPantalla(prefs = prefs, alAtras = ::atras, alInicio = ::alInicio)

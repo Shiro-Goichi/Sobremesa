@@ -1,6 +1,8 @@
 package com.sobremesa.juegos.ajedrez
 
 import androidx.activity.compose.BackHandler
+import com.sobremesa.juegos.ui.BotonAprender
+import com.sobremesa.juegos.ui.marca
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -91,7 +93,7 @@ fun PiezaSuelta(tipo: Int, blanca: Boolean, tam: Dp, modifier: Modifier = Modifi
 // ------------------------------- PREPARAR -------------------------------
 
 @Composable
-fun PrepararAjedrez(prefs: Preferencias, alAtras: () -> Unit, alCerca: () -> Unit, alJugar: (nueva: Boolean) -> Unit) {
+fun PrepararAjedrez(prefs: Preferencias, alAtras: () -> Unit, alCerca: () -> Unit, alAprender: () -> Unit, alJugar: (nueva: Boolean) -> Unit) {
     var verReglas by remember { mutableStateOf(false) }
     val flota by rememberInfiniteTransition(label = "flota").animateFloat(
         0f, -6f, infiniteRepeatable(tween(1500), RepeatMode.Reverse), label = "y",
@@ -157,6 +159,7 @@ fun PrepararAjedrez(prefs: Preferencias, alAtras: () -> Unit, alCerca: () -> Uni
             } else {
                 BotonPrincipal("Jugar") { alJugar(true) }
             }
+            BotonAprender(alAprender)
             Text(
                 if (verReglas) "📖 Ocultar" else "📖 Cómo se mueve cada pieza",
                 Modifier.fillMaxWidth().clickable { verReglas = !verReglas }.padding(12.dp),
@@ -188,9 +191,16 @@ internal fun Etiqueta(texto: String) {
 // ------------------------------- PARTIDA -------------------------------
 
 @Composable
-fun AjedrezPantalla(prefs: Preferencias, alSalir: () -> Unit) {
+fun AjedrezPantalla(
+    prefs: Preferencias,
+    alSalir: () -> Unit,
+    /** Partida armada para el tutorial (no se guarda); null = partida normal. */
+    practica: JuegoAjedrez? = null,
+    /** Lo que va encima del tablero (la capa del tutorial). */
+    encima: @Composable () -> Unit = {},
+) {
     val juego = remember {
-        JuegoAjedrez(
+        practica ?: JuegoAjedrez(
             prefs.partidaAjedrez ?: prefs.nuevaAjedrez(),
             guardar = prefs::guardarAjedrez,
             alTerminar = { p ->
@@ -224,10 +234,10 @@ fun AjedrezPantalla(prefs: Preferencias, alSalir: () -> Unit) {
     val vibrador = LocalHapticFeedback.current
     val alcance = rememberCoroutineScope()
 
-    BackHandler { pausado = !pausado }
+    BackHandler { if (practica != null) alSalir() else pausado = !pausado }
     val ciclo by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val activa = ciclo.isAtLeast(Lifecycle.State.RESUMED)
-    LaunchedEffect(activa) { if (!activa) pausado = true }
+    LaunchedEffect(activa) { if (!activa && practica == null) pausado = true }
 
     // Reloj de la partida
     LaunchedEffect(pausado, activa, juego.terminada) {
@@ -292,7 +302,7 @@ fun AjedrezPantalla(prefs: Preferencias, alSalir: () -> Unit) {
         Column(Modifier.fillMaxSize()) {
             Barra(
                 if (contraCompu) "Ajedrez" else "Ajedrez · 2 jugadores",
-                izquierda = { BotonRedondo("⏸", "Pausa") { pausado = true } },
+                izquierda = { BotonRedondo("⏸", "Pausa") { if (practica != null) alSalir() else pausado = true } },
             )
             FilaJugador(juego, blancas = !abajoBlancas)
             Box(
@@ -307,7 +317,7 @@ fun AjedrezPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                 TableroAjedrez(
                     pos = pos, volteado = volteado, elegida = elegida, destinos = destinos,
                     ultima = juego.ultima, pista = pista, alTocar = ::tocar,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).marca("tablero"),
                 )
             }
             FilaJugador(juego, blancas = abajoBlancas)
@@ -331,7 +341,7 @@ fun AjedrezPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                         juego.deshacer(); elegida = null; pista = null
                     }
                     if (contraCompu) {
-                        if (prefs.pistas) Herramienta(if (buscandoPista) "⏳" else "💡", "Pista", Modifier.weight(1f), juego.turnoPersona && !buscandoPista) {
+                        if (prefs.pistas && practica == null) Herramienta(if (buscandoPista) "⏳" else "💡", "Pista", Modifier.weight(1f), juego.turnoPersona && !buscandoPista) {
                             buscandoPista = true
                             val historia = juego.posiciones
                             alcance.launch {
@@ -351,6 +361,8 @@ fun AjedrezPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                 }
             }
         }
+
+        encima()
 
         // Ventanas encima
         val fin = partida.final

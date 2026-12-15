@@ -59,6 +59,10 @@ class Preferencias(contexto: Context) {
     fun cambiarPistas(v: Boolean) { pistas = v; sp.edit().putBoolean("pistas", v).apply() }
     fun cambiarRobar3(v: Boolean) { robar3 = v; sp.edit().putBoolean("robar3", v).apply() }
 
+    /** ¿Ya vio (o saltó) el tutorial de este juego? Así no vuelve a salir solo. */
+    fun aprendio(juego: String): Boolean = sp.getBoolean("aprendio_$juego", false)
+    fun marcarAprendido(juego: String) { sp.edit().putBoolean("aprendio_$juego", true).apply() }
+
     // ---------------- Historial (ganadas y perdidas) ----------------
 
     /** Juegos que llevan historial. */

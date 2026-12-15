@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import com.sobremesa.juegos.ui.LocalMarcas
+import com.sobremesa.juegos.ui.marca
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -67,9 +70,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
+fun SolitarioPantalla(
+    prefs: Preferencias,
+    alSalir: () -> Unit,
+    /** Partida armada para el tutorial (no se guarda); null = partida normal. */
+    practica: JuegoSolitario? = null,
+    /** Lo que va encima de la mesa (la capa del tutorial). */
+    encima: @Composable () -> Unit = {},
+) {
     val juego = remember {
-        JuegoSolitario(
+        practica ?: JuegoSolitario(
             prefs.partidaSolitario ?: Reglas.nueva(prefs.robar3),
             guardar = prefs::guardarSolitario,
             alGanar = { s, m -> prefs.registrarGanada("solitario", s, m) },
@@ -86,6 +96,7 @@ fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
     // Revisa en segundo plano si ya no hay forma de avanzar (después de cada movimiento)
     var atoradoEn by remember { mutableStateOf<Estado?>(null) }
     LaunchedEffect(e) {
+        if (practica != null) return@LaunchedEffect
         val sin = withContext(Dispatchers.Default) { Reglas.sinJugadas(e) { !isActive } }
         if (sin) atoradoEn = e
     }
@@ -102,12 +113,12 @@ fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
     }
 
     // "Atrás" abre la pausa
-    BackHandler { pausado = !pausado }
+    BackHandler { if (practica != null) alSalir() else pausado = !pausado }
 
     // Si la app se va al fondo, se pausa
     val ciclo by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val activa = ciclo.isAtLeast(Lifecycle.State.RESUMED)
-    LaunchedEffect(activa) { if (!activa) pausado = true }
+    LaunchedEffect(activa) { if (!activa && practica == null) pausado = true }
 
     // Reloj: corre solo mientras se juega
     LaunchedEffect(pausado, e.ganado, activa) {
@@ -126,7 +137,7 @@ fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            Barra("Solitario", izquierda = { BotonRedondo("⏸", "Pausa") { pausado = true } })
+            Barra("Solitario", izquierda = { BotonRedondo("⏸", "Pausa") { if (practica != null) alSalir() else pausado = true } })
             Marcador(juego)
 
             Mesa(juego, TELAS[prefs.tela], Modifier.weight(1f), ::sentir)
@@ -145,7 +156,7 @@ fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                 Herramienta("↶", "Deshacer", Modifier.weight(1f), juego.puedeDeshacer && !terminando) { juego.deshacer() }
                 if (e.sePuedeTerminar) {
                     Herramienta("⚡", "Terminar", Modifier.weight(1f), !terminando) { terminando = true }
-                } else if (prefs.pistas) {
+                } else if (prefs.pistas && practica == null) {
                     Herramienta("💡", "Pista", Modifier.weight(1f), !buscandoPista) {
                         // La pista busca en segundo plano para no trabar el juego
                         buscandoPista = true
@@ -163,6 +174,8 @@ fun SolitarioPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                 Herramienta("＋", "Nueva", Modifier.weight(1f), !terminando) { confirmarNueva = true }
             }
         }
+
+        encima()
 
         // Ventanas encima
         when {
@@ -328,6 +341,8 @@ private fun Mesa(juego: JuegoSolitario, tela: Tela, modifier: Modifier, sentir: 
             val alto = ancho * ALTO
             val yColumnas = alto + 14.dp
             val abanico = ancho * 0.3f
+            val anchoMesa = maxWidth
+            val altoMesa = maxHeight
             val ys = e.columnas.map { posiciones(it, alto, maxHeight - yColumnas) }
             val geo = with(LocalDensity.current) {
                 Geometria(ancho.toPx(), alto.toPx(), hueco.toPx(), yColumnas.toPx(), abanico.toPx(), ys.map { l -> l.map { it.toPx() } })
@@ -453,6 +468,17 @@ private fun Mesa(juego: JuegoSolitario, tela: Tela, modifier: Modifier, sentir: 
                                 resaltada = res,
                             )
                         }
+                    }
+                }
+
+                // ---- Lugares que el tutorial puede señalar (no se ven ni se tocan) ----
+                if (LocalMarcas.current != null) {
+                    Box(Modifier.size(ancho, alto).marca("mazo"))
+                    Box(Modifier.offset(x = xDp(1)).size(ancho, alto).marca("descarte"))
+                    Box(Modifier.offset(x = xDp(3)).size(xDp(4) - hueco, alto).marca("bases"))
+                    Box(Modifier.offset(y = yColumnas).size(anchoMesa, altoMesa - yColumnas).marca("columnas"))
+                    e.columnas.forEachIndexed { i, col ->
+                        if (col.isNotEmpty()) Box(Modifier.offset(x = xDp(i), y = yColumnas + ys[i].last()).size(ancho, alto).marca("arriba$i"))
                     }
                 }
             }

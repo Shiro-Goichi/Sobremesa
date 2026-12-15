@@ -224,7 +224,7 @@ private fun CajaJuego(j: InfoJuego, modifier: Modifier, alTocar: () -> Unit) {
 // ------------------------------- PREPARAR -------------------------------
 
 @Composable
-fun PrepararSolitario(prefs: Preferencias, alAtras: () -> Unit, alJugar: (nueva: Boolean) -> Unit) {
+fun PrepararSolitario(prefs: Preferencias, alAtras: () -> Unit, alAprender: () -> Unit, alJugar: (nueva: Boolean) -> Unit) {
     var verReglas by remember { mutableStateOf(false) }
     val flota = rememberInfiniteTransition(label = "flota")
     val y by flota.animateFloat(0f, -6f, infiniteRepeatable(tween(1500), RepeatMode.Reverse), label = "y")
@@ -267,6 +267,7 @@ fun PrepararSolitario(prefs: Preferencias, alAtras: () -> Unit, alJugar: (nueva:
             } else {
                 BotonPrincipal("Jugar") { alJugar(true) }
             }
+            BotonAprender(alAprender)
 
             Text(
                 if (verReglas) "📖 Ocultar reglas" else "📖 Cómo se juega",
