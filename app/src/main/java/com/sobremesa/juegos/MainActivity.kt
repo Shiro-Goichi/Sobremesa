@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.sobremesa.juegos.ajedrez.AjedrezPantalla
 import com.sobremesa.juegos.ajedrez.PrepararAjedrez
 import com.sobremesa.juegos.cerca.CercaPantalla
+import com.sobremesa.juegos.cerca.ConquianCercaPantalla
 import com.sobremesa.juegos.cerca.DominoCercaPantalla
 import com.sobremesa.juegos.conquian.ConquianPantalla
 import com.sobremesa.juegos.conquian.PrepararConquian
@@ -66,6 +67,7 @@ sealed interface Pantalla {
     data object Ajedrez : Pantalla
     data object PrepararConquian : Pantalla
     data object Conquian : Pantalla
+    data object ConquianCerca : Pantalla
     data object Cerca : Pantalla
     data object DominoCerca : Pantalla
     data object Ajustes : Pantalla
@@ -86,7 +88,7 @@ fun SobremesaApp() {
     // Al abrir la app, la versión de prueba revisa si hay una nueva
     LaunchedEffect(Unit) { if (Actualizador.activo) Actualizador.buscar() }
 
-    BackHandler(enabled = pila.size > 1 && pila.last() != Pantalla.Solitario && pila.last() != Pantalla.Domino && pila.last() != Pantalla.Ajedrez && pila.last() != Pantalla.Cerca && pila.last() != Pantalla.DominoCerca && pila.last() != Pantalla.Conquian) { atras() }
+    BackHandler(enabled = pila.size > 1 && pila.last() != Pantalla.Solitario && pila.last() != Pantalla.Domino && pila.last() != Pantalla.Ajedrez && pila.last() != Pantalla.Cerca && pila.last() != Pantalla.DominoCerca && pila.last() != Pantalla.Conquian && pila.last() != Pantalla.ConquianCerca) { atras() }
 
     Box(Modifier.fillMaxSize().fondoMadera().systemBarsPadding()) {
         AnimatedContent(
@@ -152,6 +154,7 @@ fun SobremesaApp() {
                 Pantalla.PrepararConquian -> PrepararConquian(
                     prefs = prefs,
                     alAtras = ::atras,
+                    alCerca = { ir(Pantalla.ConquianCerca) },
                     alJugar = { nueva ->
                         if (nueva) {
                             prefs.abandonarConquian()
@@ -164,6 +167,7 @@ fun SobremesaApp() {
                 Pantalla.Conquian -> ConquianPantalla(prefs = prefs, alSalir = ::alInicio)
                 Pantalla.Cerca -> CercaPantalla(prefs = prefs, alAtras = ::atras, alInicio = ::alInicio)
                 Pantalla.DominoCerca -> DominoCercaPantalla(prefs = prefs, alAtras = ::atras, alInicio = ::alInicio)
+                Pantalla.ConquianCerca -> ConquianCercaPantalla(prefs = prefs, alAtras = ::atras, alInicio = ::alInicio)
                 Pantalla.Ajustes -> AjustesPantalla(prefs = prefs, alAtras = ::atras)
                 Pantalla.Historial -> HistorialPantalla(prefs = prefs, alAtras = ::atras)
             }

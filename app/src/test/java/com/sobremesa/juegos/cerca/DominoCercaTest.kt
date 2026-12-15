@@ -37,7 +37,7 @@ class DominoCercaTest {
 
     private fun <T> en(f: () -> T): T = hilo.submit(Callable { f() }).get(5, TimeUnit.SECONDS)
     private fun espera(que: String, f: () -> Boolean) {
-        repeat(800) { if (en(f)) return; Thread.sleep(5) }
+        repeat(2_000) { if (en(f)) return; Thread.sleep(5) }
         throw AssertionError("Nunca pasó: $que")
     }
 

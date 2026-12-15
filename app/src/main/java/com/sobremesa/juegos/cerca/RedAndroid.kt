@@ -40,6 +40,7 @@ enum class EstadoBluetooth { NO_HAY, SIN_PERMISO, APAGADO, LISTO }
 enum class JuegoCerca(val tipo: String, val uuid: String, val version: Int) {
     AJEDREZ("_sobremesa._tcp", "6f1d7c52-3a0e-4c4b-9a57-5b0be3e1a7c4", VERSION_CERCA),
     DOMINO("_sobremesa-dom._tcp", "6f1d7c53-3a0e-4c4b-9a57-5b0be3e1a7c4", VERSION_DOMINO),
+    CONQUIAN("_sobremesa-con._tcp", "6f1d7c54-3a0e-4c4b-9a57-5b0be3e1a7c4", VERSION_CONQUIAN),
 }
 
 /** Permisos de "Dispositivos cercanos" (Android 12 en adelante). */
