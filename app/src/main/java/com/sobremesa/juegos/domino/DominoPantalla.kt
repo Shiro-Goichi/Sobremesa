@@ -237,7 +237,9 @@ fun DominoPantalla(prefs: Preferencias, alSalir: () -> Unit) {
 
     // Tocar una ficha de tu atril
     fun tocarFicha(f: Ficha) {
-        if (!miTurno) return
+        // Siempre la partida de este momento, no la del dibujo anterior
+        val e = juego.estado
+        if (e.turno != 0 || e.resultado != null) return
         val lados = ReglasDomino.lados(e, f)
         when {
             lados.isEmpty() -> aviso = "Esa ficha no cabe en ninguna punta"
@@ -478,6 +480,7 @@ private fun Lateral(juego: JuegoDomino, j: Int, modifier: Modifier) {
 /** Atril de madera con tus fichas de pie. */
 @Composable
 internal fun Atril(e: EstadoDomino, elegida: Ficha?, miTurno: Boolean, alTocar: (Ficha) -> Unit) {
+    val tocar by androidx.compose.runtime.rememberUpdatedState(alTocar)
     val forma = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
     Box(
         Modifier
@@ -501,7 +504,7 @@ internal fun Atril(e: EstadoDomino, elegida: Ficha?, miTurno: Boolean, alTocar: 
                     Modifier
                         .offset(y = sube)
                         .alpha(if (!miTurno || cabe) 1f else 0.5f)
-                        .clickable(null, null) { alTocar(f) },
+                        .clickable(null, null) { tocar(f) },
                     borde = if (f == elegida) Col.Oro else if (cabe) Col.Oro.copy(alpha = 0.45f) else null,
                 )
             }

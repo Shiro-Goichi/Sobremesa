@@ -442,7 +442,9 @@ private fun Partida(prefs: Preferencias, sesion: SesionDomino, e: EstadoDomino, 
         if (prefs.vibracion) vibrador.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
     fun tocarFicha(f: Ficha) {
-        if (!miTurno) return
+        // Siempre la partida de este momento, no la del dibujo anterior
+        val e = sesion.vista ?: return
+        if (!sesion.miTurno) return
         val lados = ReglasDomino.lados(e, f)
         when {
             lados.isEmpty() -> nota = "Esa ficha no cabe en ninguna punta"

@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -239,15 +240,15 @@ fun ConquianPantalla(prefs: Preferencias, alSalir: () -> Unit) {
         if (juego.poner(nuevo) && prefs.vibracion) vibrador.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
-    val abierta = e.abierta
-    val formas = remember(e) { if (yo && e.fase == FaseConquian.OFERTA) ReglasConquian.formas(e, 0, abierta!!.carta) else emptyList() }
-    val sirven = remember(formas) { formas.flatMap { it.deMano }.toSet() }
     val obligada = yo && e.fase == FaseConquian.OFERTA && ReglasConquian.esObligada(e, 0)
-    val puedeBajar = yo && e.fase == FaseConquian.OFERTA && formas.any { it.deMano.toSet() == elegidas.toSet() }
+    // Sin ayudas: el botón se puede tocar siempre y, si las cartas no forman juego, se avisa
+    val puedeBajar = yo && e.fase == FaseConquian.OFERTA && (elegidas.isNotEmpty() || e.bajadas[0].isNotEmpty())
 
     fun tocar(c: Int) {
-        if (!yo) return
-        elegidas = when (e.fase) {
+        // Siempre la partida de este momento, no la del dibujo anterior
+        val ahora = juego.estado
+        if (ahora.leToca != 0 || c !in ahora.manos[0]) return
+        elegidas = when (ahora.fase) {
             FaseConquian.OFERTA -> if (c in elegidas) elegidas - c else elegidas + c
             FaseConquian.TIRAR, FaseConquian.CAMBIO -> if (elegidas == listOf(c)) emptyList() else listOf(c)
             else -> elegidas
@@ -270,13 +271,13 @@ fun ConquianPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                 }
                 Mesa(e, prefs, bajita, Modifier.weight(1f))
                 Text(
-                    nota ?: estado(e, obligada, formas.isNotEmpty(), puedeBajar),
+                    nota ?: estado(e, obligada),
                     Modifier.fillMaxWidth().heightIn(min = if (bajita) 28.dp else 36.dp).padding(horizontal = 14.dp, vertical = 3.dp),
                     textAlign = TextAlign.Center, fontSize = if (bajita) 13.sp else 14.sp,
                     fontWeight = if (yo || nota != null) FontWeight.Bold else FontWeight.Normal,
                     color = if (yo || nota != null) Col.Oro else Col.TextoSuave,
                 )
-                Mano(e, elegidas, sirven, porPalo, bajita, ::tocar)
+                Mano(e, elegidas, porPalo, bajita) { tocar(it) }
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     when {
                         yo && e.fase == FaseConquian.CAMBIO -> Accion("Pasar esta carta", elegidas.size == 1, true) {
@@ -284,7 +285,10 @@ fun ConquianPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                         }
                         yo && e.fase == FaseConquian.TIRAR -> Accion("Tirar", elegidas.size == 1, true) { hacer(ReglasConquian.tirar(e, elegidas[0])) }
                         else -> {
-                            Accion("Bajar", puedeBajar, true) { hacer(ReglasConquian.bajar(e, elegidas)) }
+                            Accion("Bajar", puedeBajar, true) {
+                                val nuevo = ReglasConquian.bajar(juego.estado, elegidas)
+                                if (nuevo == null) nota = "Esas cartas no forman juego con la de la mesa" else hacer(nuevo)
+                            }
                             Accion("Pasar", yo && e.fase == FaseConquian.OFERTA && !obligada, false) { hacer(ReglasConquian.pasar(e)) }
                         }
                     }
@@ -333,14 +337,12 @@ fun ConquianPantalla(prefs: Preferencias, alSalir: () -> Unit) {
     }
 }
 
-private fun estado(e: EstadoConquian, obligada: Boolean, sirve: Boolean, puedeBajar: Boolean): String = when {
+private fun estado(e: EstadoConquian, obligada: Boolean): String = when {
     e.fase == FaseConquian.FIN -> "Fin de la mano"
-    e.leToca == 0 && e.fase == FaseConquian.CAMBIO -> "Escoge una carta que no quieras para ${NOMBRES[e.siguiente(0)]}"
-    e.leToca == 0 && e.fase == FaseConquian.TIRAR -> "Ahora tira una carta de tu mano"
-    e.leToca == 0 && obligada -> if (puedeBajar) "Carta obligada: bájala" else "Carta obligada: le queda a lo que ya bajaste"
-    e.leToca == 0 && puedeBajar -> "Forma juego: ya la puedes bajar"
-    e.leToca == 0 && sirve -> "Te sirve: toca las cartas con brillo"
-    e.leToca == 0 -> "Esta carta no te sirve: pasa"
+    e.leToca == 0 && e.fase == FaseConquian.CAMBIO -> "Escoge una carta para pasársela a ${NOMBRES[e.siguiente(0)]}"
+    e.leToca == 0 && e.fase == FaseConquian.TIRAR -> "Tira una carta de tu mano"
+    e.leToca == 0 && obligada -> "Carta obligada: le queda a lo que ya bajaste"
+    e.leToca == 0 -> "Tu turno: baja la carta o pasa"
     e.espera == 0 -> "Esperas la basura: van ${e.tiradas.size} de 8 cartas tiradas"
     e.fase == FaseConquian.OFERTA -> "${NOMBRES[e.fila[0]]} está viendo la carta…"
     else -> "Un momento…"
@@ -467,10 +469,11 @@ private fun Hueco(ancho: Dp) {
     Box(Modifier.size(ancho, ancho * ALTO_CARTA).border(2.dp, Color.White.copy(alpha = 0.27f), RoundedCornerShape(6.dp)))
 }
 
-/** Tu mano, en un atril de madera. Las que te sirven brillan; las elegidas suben. */
+/** Tu mano, en un atril de madera. Las elegidas suben. */
 @Composable
-private fun Mano(e: EstadoConquian, elegidas: List<Int>, sirven: Set<Int>, porPalo: Boolean, bajita: Boolean, alTocar: (Int) -> Unit) {
+private fun Mano(e: EstadoConquian, elegidas: List<Int>, porPalo: Boolean, bajita: Boolean, alTocar: (Int) -> Unit) {
     val forma = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+    val tocar by rememberUpdatedState(alTocar)
     BoxWithConstraints(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp).shadow(10.dp, forma).fondoMadera()
             .padding(top = if (bajita) 12.dp else 16.dp, bottom = 8.dp, start = 6.dp, end = 6.dp)
@@ -489,13 +492,13 @@ private fun Mano(e: EstadoConquian, elegidas: List<Int>, sirven: Set<Int>, porPa
         // Se enciman solo lo necesario para que quepan
         val hueco = if (mano.size < 2) 0.dp else minOf(5.dp, (maxWidth - ancho * mano.size) / (mano.size - 1))
         Row(horizontalArrangement = Arrangement.spacedBy(hueco)) {
-            mano.forEach { c ->
+            mano.forEach { c -> androidx.compose.runtime.key(c) {
                 val sube by animateDpAsState(if (c in elegidas) (-14).dp else 0.dp, tween(150), label = "sube")
                 CartaEspanola(
-                    c, ancho, Modifier.offset(y = sube).clickable(null, null) { alTocar(c) },
-                    borde = if (c in elegidas) Col.Oro else if (c in sirven) Col.Oro.copy(alpha = 0.55f) else null,
+                    c, ancho, Modifier.offset(y = sube).clickable(null, null) { tocar(c) },
+                    borde = if (c in elegidas) Col.Oro else null,
                 )
-            }
+            } }
         }
     }
 }
