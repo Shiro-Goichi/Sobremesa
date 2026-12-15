@@ -24,27 +24,30 @@ object Baraja {
 enum class FaseConquian {
     /** Al empezar: todos pasan una carta al de su derecha. */
     CAMBIO,
-    /** Toca abrir una carta del mazo. */
-    ABRIR,
-    /** El primero de la fila decide si quiere la carta abierta. */
-    OFERTA,
+    /** Al que le toca saca una carta del mazo. */
+    SACAR,
+    /** Solo él la ve y decide si la baja. */
+    MIRAR,
+    /** La carta está en la basura y los demás la pueden reclamar. */
+    RECLAMO,
+    /** Quien la reclamó la juega, se la clava a alguien o la suelta. */
+    DECIDIR,
     /** Quien acaba de bajar tira una carta de su mano. */
     TIRAR,
+    /** A quien le clavaron una carta paga con una de su mano. */
+    PAGAR,
     FIN,
 }
 
-/** La carta que está a la vista en el centro. [de]: quién la abrió o la tiró. */
-data class Abierta(val carta: Int, val de: Int, val delMazo: Boolean)
+/** La carta que está en juego. [de]: quién la sacó, la tiró o con ella pagó. */
+data class Abierta(val carta: Int, val de: Int)
 
-/** Una forma de usar la carta abierta: qué cartas salen de la mano y cómo queda todo lo bajado. */
-data class Bajada(val deMano: List<Int>, val juegos: List<List<Int>>)
-
-data class OpcionesConquian(val jugadores: Int, val meta: Int, val cambio: Boolean, val obligada: Boolean)
+data class OpcionesConquian(val jugadores: Int, val meta: Int, val cambio: Boolean, val reloj: Boolean)
 
 /**
  * Estado completo. El jugador 0 eres tú; el 1 está a tu derecha, y así sigue.
- * Con 4 jugadores, uno ([espera]) empieza sin cartas: cuando se juntan 8 tiradas
- * ("la basura"), esas son su mano y entra a jugar.
+ * Con 4 jugadores, uno ([espera]) empieza sin cartas: cuando se juntan 8 en la
+ * basura, esas son su mano y entra a jugar.
  */
 data class EstadoConquian(
     val op: OpcionesConquian,
@@ -52,12 +55,17 @@ data class EstadoConquian(
     /** Juegos que cada quien ya bajó. */
     val bajadas: List<List<List<Int>>>,
     val mazo: List<Int>,
+    /** La basura. */
     val tiradas: List<Int>,
+    /** Quién saca del mazo, tira o paga. */
     val turno: Int,
     val fase: FaseConquian,
     val abierta: Abierta? = null,
-    /** A quiénes falta preguntarles por la carta abierta, en orden. */
-    val fila: List<Int> = emptyList(),
+    /** En el reclamo: quiénes la pidieron y quiénes ya contestaron. */
+    val quieren: List<Int> = emptyList(),
+    val contestaron: List<Int> = emptyList(),
+    /** Quién ganó el reclamo (en DECIDIR). */
+    val dueno: Int = -1,
     /** Quién espera la basura, o -1 si ya entró (o no hay). */
     val espera: Int = -1,
     /** A quién le tocó esperar en esta mano, para rotarlo en la siguiente. */
@@ -72,14 +80,29 @@ data class EstadoConquian(
     fun juega(j: Int) = j != espera
     fun siguiente(j: Int): Int { var k = (j + 1) % jugadores; while (!juega(k)) k = (k + 1) % jugadores; return k }
 
-    /** Quién debe hacer algo: -1 si el paso es automático (abrir el mazo) o si ya acabó. */
+    /** Los demás, empezando por la derecha de [j]. */
+    fun vuelta(j: Int): List<Int> = buildList { var k = siguiente(j); while (k != j) { add(k); k = siguiente(k) } }
+
+    /** Quiénes pueden reclamar la carta de la basura, en orden de prioridad. */
+    val candidatos get() = if (fase == FaseConquian.RECLAMO && abierta != null) vuelta(abierta.de) else emptyList()
+    val pendientes get() = candidatos - contestaron.toSet()
+
+    /** Quién debe hacer algo (en el reclamo, solo tú si te falta contestar). */
     val leToca: Int
         get() = when (fase) {
             FaseConquian.CAMBIO -> if (juega(0)) 0 else -1
-            FaseConquian.OFERTA -> fila.first()
-            FaseConquian.TIRAR -> turno
-            else -> -1
+            FaseConquian.SACAR, FaseConquian.MIRAR, FaseConquian.TIRAR, FaseConquian.PAGAR -> turno
+            FaseConquian.RECLAMO -> if (0 in pendientes) 0 else -1
+            FaseConquian.DECIDIR -> dueno
+            FaseConquian.FIN -> -1
         }
+
+    /** A quién se ilumina en la mesa. */
+    val actua: Int get() = when (fase) {
+        FaseConquian.RECLAMO, FaseConquian.CAMBIO -> -1
+        FaseConquian.FIN -> ganador
+        else -> leToca
+    }
 
     val terminada get() = fase == FaseConquian.FIN && if (ganador < 0) op.meta == 1 else victorias[ganador] >= op.meta
 }
@@ -90,6 +113,8 @@ object ReglasConquian {
     const val EN_MANO = 8
     /** Con cuántas cartas abajo se gana: las 8 tuyas y una de la mesa. */
     const val PARA_GANAR = 9
+    /** Segundos para sacar, decidir y reclamar cuando hay reloj. */
+    const val SEGUNDOS = 10
 
     fun nuevaPartida(op: OpcionesConquian, espera: Int = 3, azar: Random = Random.Default): EstadoConquian {
         require(op.jugadores in 2..4)
@@ -103,10 +128,10 @@ object ReglasConquian {
         val manos = List(n) { j -> if (j == espera) emptyList() else revueltas.subList(usadas, usadas + EN_MANO).also { usadas += EN_MANO } }
         val e = EstadoConquian(
             op, manos, List(n) { emptyList() }, revueltas.drop(usadas), emptyList(), 0,
-            if (op.cambio) FaseConquian.CAMBIO else FaseConquian.ABRIR,
+            if (op.cambio) FaseConquian.CAMBIO else FaseConquian.SACAR,
             espera = espera, ultimaEspera = espera, victorias = victorias, numMano = numMano,
         )
-        // En cada mano abre el siguiente
+        // En cada mano empieza el siguiente
         return e.copy(turno = e.siguiente((numMano - 2 + n) % n))
     }
 
@@ -139,7 +164,7 @@ object ReglasConquian {
         return null
     }
 
-    /** Todas las formas en que [j] puede usar la carta [c] (siempre bajándola, nunca a la mano). */
+    /** Todas las formas en que [j] puede bajar la carta [c] (nunca va a la mano). */
     fun formas(e: EstadoConquian, j: Int, c: Int): List<Bajada> {
         val base = e.bajadas[j].flatten() + c
         val mano = e.manos[j]
@@ -149,14 +174,13 @@ object ReglasConquian {
         }
     }
 
-    /** ¿La carta abierta le queda a lo que [j] ya bajó? Entonces la tiene que tomar. */
-    fun esObligada(e: EstadoConquian, j: Int): Boolean {
-        val c = e.abierta?.carta ?: return false
-        return e.op.obligada && e.bajadas[j].isNotEmpty() && agrupar(e.bajadas[j].flatten() + c) != null
-    }
+    /** A quiénes les entra la carta [c] en lo que ya tienen abajo (sin contar a [w]). */
+    fun entra(e: EstadoConquian, w: Int, c: Int): List<Int> =
+        (0 until e.jugadores).filter { k -> k != w && e.juega(k) && e.bajadas[k].isNotEmpty() && agrupar(e.bajadas[k].flatten() + c) != null }
 
-    private fun avisar(e: EstadoConquian, j: Int, texto: String) = List(e.jugadores) { if (it == j) texto else e.avisos[it] }
     private fun <T> con(l: List<T>, j: Int, v: T) = l.mapIndexed { i, x -> if (i == j) v else x }
+    private fun avisar(e: EstadoConquian, j: Int, texto: String) = con(e.avisos, j, texto)
+    private fun limpios(e: EstadoConquian) = List(e.jugadores) { "" }
 
     /** Todos pasan una carta a la vez. [mia]: la que escogiste tú (null si la escoge la computadora). */
     fun cambiar(e: EstadoConquian, mia: Int?, azar: Random = Random.Default): EstadoConquian? {
@@ -164,64 +188,104 @@ object ReglasConquian {
         val dan = e.manos.indices.map { j -> if (e.manos[j].isEmpty()) null else if (j == 0 && mia != null) mia else peor(e, j, azar) }
         val manos = e.manos.map { it.toMutableList() }
         dan.forEachIndexed { j, c -> if (c != null) { manos[j] -= c; manos[e.siguiente(j)] += c } }
-        return e.copy(manos = manos, fase = FaseConquian.ABRIR, avisos = List(e.jugadores) { if (dan[it] != null) "Pasó una" else "" })
+        return e.copy(manos = manos, fase = FaseConquian.SACAR, avisos = List(e.jugadores) { if (dan[it] != null) "Pasó una" else "" })
     }
 
-    private fun vuelta(e: EstadoConquian, desde: Int, incluido: Boolean): List<Int> = buildList {
-        if (incluido) add(desde)
-        var k = e.siguiente(desde)
-        while (k != desde) { add(k); k = e.siguiente(k) }
-    }
-
-    fun abrir(e: EstadoConquian): EstadoConquian? {
-        if (e.fase != FaseConquian.ABRIR) return null
+    /** Saca la carta de arriba del mazo; solo él la ve. Si ya no hay, nadie gana la mano. */
+    fun sacar(e: EstadoConquian): EstadoConquian? {
+        if (e.fase != FaseConquian.SACAR) return null
         if (e.mazo.isEmpty()) return e.copy(fase = FaseConquian.FIN, ganador = -1)
-        return e.copy(
-            mazo = e.mazo.dropLast(1), abierta = Abierta(e.mazo.last(), e.turno, true),
-            fila = vuelta(e, e.turno, true), fase = FaseConquian.OFERTA, avisos = List(e.jugadores) { "" },
-        )
+        return e.copy(mazo = e.mazo.dropLast(1), abierta = Abierta(e.mazo.last(), e.turno), fase = FaseConquian.MIRAR, avisos = limpios(e))
     }
 
-    fun pasar(e: EstadoConquian): EstadoConquian? {
-        if (e.fase != FaseConquian.OFERTA || esObligada(e, e.fila[0])) return null
-        val avisos = avisar(e, e.fila[0], "Paso")
-        val fila = e.fila.drop(1)
-        if (fila.isNotEmpty()) return e.copy(fila = fila, avisos = avisos)
-        // Nadie la quiso: se va con las tiradas
-        val sin = e.copy(
-            tiradas = e.tiradas + e.abierta!!.carta, abierta = null, fila = emptyList(), fase = FaseConquian.ABRIR, avisos = avisos,
+    /** Se le acabó el tiempo para sacar: la carta se va directo a la basura. */
+    fun sacarTarde(e: EstadoConquian): EstadoConquian? {
+        if (e.fase != FaseConquian.SACAR) return null
+        if (e.mazo.isEmpty()) return sacar(e)
+        return reclamo(e.copy(mazo = e.mazo.dropLast(1), avisos = avisar(e, e.turno, "Se me pasó")), e.mazo.last(), e.turno)
+    }
+
+    /** No la quiso (o se le acabó el tiempo): se va a la basura y se puede reclamar. */
+    fun noSirve(e: EstadoConquian): EstadoConquian? {
+        if (e.fase != FaseConquian.MIRAR) return null
+        return reclamo(e.copy(avisos = avisar(e, e.turno, "No me sirve")), e.abierta!!.carta, e.turno)
+    }
+
+    private fun reclamo(e: EstadoConquian, c: Int, de: Int) = e.copy(
+        abierta = Abierta(c, de), fase = FaseConquian.RECLAMO, quieren = emptyList(), contestaron = emptyList(), dueno = -1, turno = de,
+    )
+
+    /** [j] contesta si quiere la carta de la basura. Cuando todos contestan, gana el más cercano a la derecha. */
+    fun reclamar(e: EstadoConquian, j: Int, quiere: Boolean): EstadoConquian? {
+        if (e.fase != FaseConquian.RECLAMO || j !in e.pendientes) return null
+        val r = e.copy(
+            contestaron = e.contestaron + j, quieren = if (quiere) e.quieren + j else e.quieren,
+            avisos = if (quiere) avisar(e, j, "¡La quiero!") else e.avisos,
         )
-        if (e.espera < 0 || sin.tiradas.size < EN_MANO) return sin.copy(turno = e.siguiente(e.abierta.de))
+        if (r.pendientes.isNotEmpty()) return r
+        val w = r.candidatos.firstOrNull { it in r.quieren } ?: return aLaBasura(r)
+        return r.copy(fase = FaseConquian.DECIDIR, dueno = w, avisos = List(e.jugadores) { if (it == w) "¡Es mía!" else "" })
+    }
+
+    /** Nadie la quiso o la soltaron: se queda en la basura y saca el siguiente. */
+    private fun aLaBasura(e: EstadoConquian): EstadoConquian {
+        val a = e.abierta!!
+        val sin = e.copy(
+            tiradas = e.tiradas + a.carta, abierta = null, quieren = emptyList(), contestaron = emptyList(), dueno = -1, fase = FaseConquian.SACAR,
+        )
+        if (e.espera < 0 || sin.tiradas.size < EN_MANO) return sin.copy(turno = e.siguiente(a.de))
         // Ya se juntó la basura: entra el cuarto jugador con esas cartas
         val entra = sin.copy(
             manos = con(e.manos, e.espera, sin.tiradas.take(EN_MANO)), tiradas = sin.tiradas.drop(EN_MANO),
             espera = -1, avisos = avisar(sin, e.espera, "¡Entro!"),
         )
-        return entra.copy(turno = entra.siguiente(e.abierta.de))
+        return entra.copy(turno = entra.siguiente(a.de))
     }
 
-    /** El primero de la fila baja la carta abierta junto con [deMano]. */
+    /** Quien ganó el reclamo la deja en la basura. */
+    fun soltar(e: EstadoConquian): EstadoConquian? {
+        if (e.fase != FaseConquian.DECIDIR) return null
+        return aLaBasura(e.copy(avisos = avisar(e, e.dueno, "La suelto")))
+    }
+
+    /** Baja la carta junto con [deMano]: el que la sacó (MIRAR) o quien la reclamó (DECIDIR). */
     fun bajar(e: EstadoConquian, deMano: List<Int>): EstadoConquian? {
-        if (e.fase != FaseConquian.OFERTA) return null
-        val j = e.fila[0]
+        val j = when (e.fase) { FaseConquian.MIRAR -> e.turno; FaseConquian.DECIDIR -> e.dueno; else -> return null }
         if (deMano.toSet().size != deMano.size || !e.manos[j].containsAll(deMano)) return null
         val juegos = agrupar(e.bajadas[j].flatten() + e.abierta!!.carta + deMano) ?: return null
         val mano = e.manos[j] - deMano.toSet()
         val nuevo = e.copy(
-            manos = con(e.manos, j, mano), bajadas = con(e.bajadas, j, juegos), abierta = null, fila = emptyList(),
-            turno = j, fase = FaseConquian.TIRAR, avisos = avisar(e, j, "¡Me sirve!"),
+            manos = con(e.manos, j, mano), bajadas = con(e.bajadas, j, juegos), abierta = null, quieren = emptyList(),
+            contestaron = emptyList(), dueno = -1, turno = j, fase = FaseConquian.TIRAR, avisos = con(limpios(e), j, "¡Me sirve!"),
         )
         // Sin cartas en la mano y con una más de la mesa: ya son 9 abajo
         return if (mano.isEmpty()) nuevo.copy(fase = FaseConquian.FIN, ganador = j, victorias = con(e.victorias, j, e.victorias[j] + 1)) else nuevo
     }
 
-    fun tirar(e: EstadoConquian, c: Int): EstadoConquian? {
-        val j = e.turno
-        if (e.fase != FaseConquian.TIRAR || c !in e.manos[j]) return null
-        return e.copy(
-            manos = con(e.manos, j, e.manos[j] - c), abierta = Abierta(c, j, false), fila = vuelta(e, j, false),
-            fase = FaseConquian.OFERTA, avisos = List(e.jugadores) { if (it == j) "Tiré" else "" },
+    /** Quien la reclamó se la clava a [k]: va directo a lo que tiene abajo y [k] paga con una de su mano. */
+    fun clavar(e: EstadoConquian, k: Int): EstadoConquian? {
+        if (e.fase != FaseConquian.DECIDIR || k !in entra(e, e.dueno, e.abierta!!.carta)) return null
+        val juegos = agrupar(e.bajadas[k].flatten() + e.abierta.carta)!!
+        val avisos = List(e.jugadores) { when (it) { e.dueno -> "La clavé"; k -> "Me la clavaron"; else -> "" } }
+        val nuevo = e.copy(
+            bajadas = con(e.bajadas, k, juegos), abierta = null, quieren = emptyList(), contestaron = emptyList(),
+            dueno = -1, turno = k, fase = FaseConquian.PAGAR, avisos = avisos,
         )
+        return if (e.manos[k].isEmpty()) nuevo.copy(fase = FaseConquian.FIN, ganador = k, victorias = con(e.victorias, k, e.victorias[k] + 1)) else nuevo
+    }
+
+    /** Tira una carta después de bajar. */
+    fun tirar(e: EstadoConquian, c: Int): EstadoConquian? {
+        if (e.fase != FaseConquian.TIRAR || c !in e.manos[e.turno]) return null
+        val j = e.turno
+        return reclamo(e.copy(manos = con(e.manos, j, e.manos[j] - c), avisos = con(limpios(e), j, "Tiré")), c, j)
+    }
+
+    /** Paga la carta que le clavaron. */
+    fun pagar(e: EstadoConquian, c: Int): EstadoConquian? {
+        if (e.fase != FaseConquian.PAGAR || c !in e.manos[e.turno]) return null
+        val j = e.turno
+        return reclamo(e.copy(manos = con(e.manos, j, e.manos[j] - c), avisos = avisar(e, j, "Pagué")), c, j)
     }
 
     // ------------------------------- COMPUTADORA -------------------------------
@@ -241,45 +305,66 @@ object ReglasConquian {
     fun peor(e: EstadoConquian, j: Int, azar: Random = Random.Default): Int =
         e.manos[j].map { it to valor(e, j, it) + azar.nextDouble() * 0.4 }.minBy { it.second }.first
 
-    /** La bajada que más cartas saca de la mano, o null si la carta no sirve. */
-    fun mejor(e: EstadoConquian, j: Int): Bajada? = e.abierta?.let { a -> formas(e, j, a.carta).maxByOrNull { it.deMano.size } }
+    /** La bajada de [c] que más cartas saca de la mano de [j], o null si no le sirve. */
+    fun mejor(e: EstadoConquian, j: Int, c: Int): Bajada? = formas(e, j, c).maxByOrNull { it.deMano.size }
 
-    /** Un paso de la computadora (o el de abrir el mazo). */
-    fun avanzar(e: EstadoConquian, azar: Random = Random.Default): EstadoConquian? = when (e.fase) {
-        FaseConquian.CAMBIO -> cambiar(e, null, azar)
-        FaseConquian.ABRIR -> abrir(e)
-        FaseConquian.OFERTA -> mejor(e, e.fila[0])?.let { bajar(e, it.deMano) } ?: pasar(e)
-        FaseConquian.TIRAR -> tirar(e, peor(e, e.turno, azar))
+    /** A quién clavarle la carta: al que tiene más abajo. -1 si a nadie le entra. */
+    fun blanco(e: EstadoConquian, w: Int, c: Int): Int = entra(e, w, c).maxByOrNull { e.bajadas[it].sumOf { g -> g.size } } ?: -1
+
+    /**
+     * Un paso de la computadora. [humano]: el jugador que decide solo (la compu no contesta por él).
+     * En el reclamo, contestan todas las compus a la vez.
+     */
+    fun avanzar(e: EstadoConquian, azar: Random = Random.Default, humano: Int = -1): EstadoConquian? = when (e.fase) {
+        FaseConquian.CAMBIO -> if (humano >= 0 && e.juega(humano)) null else cambiar(e, null, azar)
+        FaseConquian.SACAR -> if (e.turno == humano) null else sacar(e)
+        FaseConquian.MIRAR -> if (e.turno == humano) null else mejor(e, e.turno, e.abierta!!.carta)?.let { bajar(e, it.deMano) } ?: noSirve(e)
+        FaseConquian.RECLAMO -> {
+            val c = e.abierta!!.carta
+            val compus = e.pendientes - humano
+            if (compus.isEmpty()) null
+            else compus.fold(e) { r, j -> reclamar(r, j, mejor(r, j, c) != null || (blanco(r, j, c) >= 0 && azar.nextDouble() < 0.6))!! }
+        }
+        FaseConquian.DECIDIR -> if (e.dueno == humano) null else {
+            val c = e.abierta!!.carta
+            mejor(e, e.dueno, c)?.let { bajar(e, it.deMano) } ?: blanco(e, e.dueno, c).takeIf { it >= 0 }?.let { clavar(e, it) } ?: soltar(e)
+        }
+        FaseConquian.TIRAR -> if (e.turno == humano) null else tirar(e, peor(e, e.turno, azar))
+        FaseConquian.PAGAR -> if (e.turno == humano) null else pagar(e, peor(e, e.turno, azar))
         FaseConquian.FIN -> null
     }
 }
+
+/** Una forma de usar la carta: qué cartas salen de la mano y cómo queda todo lo bajado. */
+data class Bajada(val deMano: List<Int>, val juegos: List<List<Int>>)
 
 // ------------------------------- GUARDADO -------------------------------
 
 /** Convierte la partida en texto corto para guardarla en el teléfono. */
 object GuardadoConquian {
+    private const val VERSION = "c2"
     private fun lista(l: List<Int>) = l.joinToString(" ")
     private fun leer(s: String) = if (s.isBlank()) emptyList() else s.split(" ").map { it.toInt() }
 
     fun aTexto(e: EstadoConquian): String = listOf(
-        e.op.jugadores, e.op.meta, if (e.op.cambio) 1 else 0, if (e.op.obligada) 1 else 0,
+        VERSION, e.op.jugadores, e.op.meta, if (e.op.cambio) 1 else 0, if (e.op.reloj) 1 else 0,
         e.manos.joinToString(";", transform = ::lista),
         e.bajadas.joinToString(";") { it.joinToString(",", transform = ::lista) },
         lista(e.mazo), lista(e.tiradas), e.turno, e.fase.name,
-        e.abierta?.let { "${it.carta} ${it.de} ${if (it.delMazo) 1 else 0}" } ?: "",
-        lista(e.fila), e.espera, e.ultimaEspera, e.ganador, lista(e.victorias), e.numMano,
+        e.abierta?.let { "${it.carta} ${it.de}" } ?: "",
+        lista(e.quieren), lista(e.contestaron), e.dueno, e.espera, e.ultimaEspera, e.ganador, lista(e.victorias), e.numMano,
     ).joinToString("|")
 
     fun deTexto(t: String): EstadoConquian? = runCatching {
         val p = t.split("|")
-        require(p.size == 17)
+        require(p.size == 20 && p[0] == VERSION)
         EstadoConquian(
-            OpcionesConquian(p[0].toInt(), p[1].toInt(), p[2] == "1", p[3] == "1"),
-            p[4].split(";").map(::leer),
-            p[5].split(";").map { j -> if (j.isBlank()) emptyList() else j.split(",").map(::leer) },
-            leer(p[6]), leer(p[7]), p[8].toInt(), FaseConquian.valueOf(p[9]),
-            leer(p[10]).takeIf { it.isNotEmpty() }?.let { Abierta(it[0], it[1], it[2] == 1) },
-            leer(p[11]), p[12].toInt(), p[13].toInt(), p[14].toInt(), leer(p[15]), p[16].toInt(),
+            OpcionesConquian(p[1].toInt(), p[2].toInt(), p[3] == "1", p[4] == "1"),
+            p[5].split(";").map(::leer),
+            p[6].split(";").map { j -> if (j.isBlank()) emptyList() else j.split(",").map(::leer) },
+            leer(p[7]), leer(p[8]), p[9].toInt(), FaseConquian.valueOf(p[10]),
+            leer(p[11]).takeIf { it.isNotEmpty() }?.let { Abierta(it[0], it[1]) },
+            leer(p[12]), leer(p[13]), p[14].toInt(), p[15].toInt(), p[16].toInt(), p[17].toInt(), leer(p[18]), p[19].toInt(),
         ).also { require(it.manos.size == it.op.jugadores && it.bajadas.size == it.manos.size && it.victorias.size == it.manos.size) }
     }.getOrNull()
 }

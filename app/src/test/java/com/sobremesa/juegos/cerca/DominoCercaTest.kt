@@ -258,7 +258,10 @@ class DominoCercaTest {
         val y = Socket(InetAddress.getLoopbackAddress(), puerto)
         val id = a.guardada!!.id
         manda(y, "HOLA|$VERSION_DOMINO|Ana|${"b".repeat(32)}|$id")
-        val r = y.getInputStream().bufferedReader().readLine()
+        // Se salta los "sigo aquí" que la mesa manda cada rato
+        val lector = y.getInputStream().bufferedReader()
+        var r = lector.readLine()
+        while (r == "VIVO") r = lector.readLine()
         assertEquals("NO|distinta", r)
         assertTrue(en { b.s.conectado })
         // La llave de los demás no se le manda a nadie

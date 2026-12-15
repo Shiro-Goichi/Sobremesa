@@ -144,7 +144,9 @@ class Preferencias(contexto: Context) {
         private set
     var conquianCambio by mutableStateOf(sp.getBoolean("conquian_cambio", true))
         private set
-    var conquianObligada by mutableStateOf(sp.getBoolean("conquian_obligada", true))
+    var conquianReloj by mutableStateOf(sp.getBoolean("conquian_reloj", true))
+        private set
+    var sonidos by mutableStateOf(sp.getBoolean("sonidos", true))
         private set
     var partidaConquian by mutableStateOf(sp.getString("conquian", null)?.let(GuardadoConquian::deTexto))
         private set
@@ -152,8 +154,9 @@ class Preferencias(contexto: Context) {
     fun cambiarConquianJugadores(v: Int) { conquianJugadores = v; sp.edit().putInt("conquian_jugadores", v).apply() }
     fun cambiarConquianMeta(v: Int) { conquianMeta = v; sp.edit().putInt("conquian_meta", v).apply() }
     fun cambiarConquianCambio(v: Boolean) { conquianCambio = v; sp.edit().putBoolean("conquian_cambio", v).apply() }
-    fun cambiarConquianObligada(v: Boolean) { conquianObligada = v; sp.edit().putBoolean("conquian_obligada", v).apply() }
-    fun opcionesConquian() = OpcionesConquian(conquianJugadores, conquianMeta, conquianCambio, conquianObligada)
+    fun cambiarConquianReloj(v: Boolean) { conquianReloj = v; sp.edit().putBoolean("conquian_reloj", v).apply() }
+    fun cambiarSonidos(v: Boolean) { sonidos = v; sp.edit().putBoolean("sonidos", v).apply() }
+    fun opcionesConquian() = OpcionesConquian(conquianJugadores, conquianMeta, conquianCambio, conquianReloj)
 
     fun guardarConquian(e: EstadoConquian?) {
         partidaConquian = e

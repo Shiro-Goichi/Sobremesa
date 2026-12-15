@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,6 +33,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -51,6 +55,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.sobremesa.juegos.Preferencias
+import com.sobremesa.juegos.rememberSonidos
 import com.sobremesa.juegos.ui.Barra
 import com.sobremesa.juegos.ui.Boton3D
 import com.sobremesa.juegos.ui.BotonPrincipal
@@ -60,18 +65,20 @@ import com.sobremesa.juegos.ui.Col
 import com.sobremesa.juegos.ui.Letrero
 import com.sobremesa.juegos.ui.Palanca
 import com.sobremesa.juegos.ui.RellenoCrema
+import com.sobremesa.juegos.ui.RellenoMadera
 import com.sobremesa.juegos.ui.Selector
 import com.sobremesa.juegos.ui.TELAS
 import com.sobremesa.juegos.ui.TextoBoton
 import com.sobremesa.juegos.ui.fieltro
 import com.sobremesa.juegos.ui.fondoMadera
 import kotlinx.coroutines.delay
+import com.sobremesa.juegos.conquian.FaseConquian as F
 
 private val NOMBRES = listOf("Tú", "Compu 1", "Compu 2", "Compu 3")
 
 // ------------------------------- PARTIDA -------------------------------
 
-/** Partida en curso: aplica los pasos, guarda y avisa una vez cuando termina. */
+/** Partida en curso: aplica los pasos, guarda, suena y avisa una vez cuando termina. */
 class JuegoConquian(
     inicial: EstadoConquian,
     private val guardar: (EstadoConquian?) -> Unit,
@@ -80,18 +87,23 @@ class JuegoConquian(
 ) {
     var estado by mutableStateOf(inicial)
         private set
+    /** Qué sonar: "barajeo" al repartir, "carta" cuando una carta se mueve. */
+    var alSonar: (String) -> Unit = {}
 
     fun poner(nuevo: EstadoConquian?): Boolean {
         nuevo ?: return false
         val antes = estado
         estado = nuevo
+        val abajo = { e: EstadoConquian -> e.bajadas.sumOf { j -> j.sumOf { it.size } } }
+        if ((nuevo.abierta != null && nuevo.abierta != antes.abierta) || abajo(nuevo) > abajo(antes)) alSonar("carta")
         if (!antes.terminada && nuevo.terminada) alTerminar(nuevo.ganador)
         guardar(if (nuevo.terminada) null else nuevo)
         return true
     }
 
-    fun siguienteMano() = poner(ReglasConquian.siguienteMano(estado))
-    fun nuevaPartida() = poner(ReglasConquian.nuevaPartida(estado.op))
+    private fun repartir(e: EstadoConquian) = poner(e).also { alSonar("barajeo") }
+    fun siguienteMano() = repartir(ReglasConquian.siguienteMano(estado))
+    fun nuevaPartida(op: OpcionesConquian = estado.op) = repartir(ReglasConquian.nuevaPartida(op))
 }
 
 // ------------------------------- PREPARAR -------------------------------
@@ -99,11 +111,12 @@ class JuegoConquian(
 private val REGLAS = listOf(
     "Cada quien recibe 8 cartas. Ganas cuando tienes 9 cartas abajo: tus 8 y una más de la mesa.",
     "Un juego son 3 o 4 del mismo número, o 3 o más seguidas del mismo palo. Después del 7 sigue la sota.",
-    "Se abre una carta del mazo. Si te sirve, la bajas con cartas de tu mano y tiras una. Si no, pasas y la ve el siguiente.",
-    "La carta de la mesa nunca se va a tu mano.",
-    "Al bajar también puedes acomodar lo que ya tenías abajo y bajar juegos completos de tu mano.",
-    "Carta obligada: si le queda a lo que ya bajaste, la tomas aunque no quieras.",
-    "La basura (4 jugadores): el cuarto espera sin cartas. Cuando se juntan 8 tiradas, esas son su mano y entra a jugar.",
+    "Al que le toca saca una carta del mazo y solo él la ve. Si le sirve, la baja con cartas de su mano y tira una.",
+    "Si no le sirve, se va a la basura y cualquiera la puede reclamar. Si la piden varios, gana el más cercano a la derecha.",
+    "Quien la reclama la juega, o se la clava a alguien a quien le entra en lo que tiene abajo. Al que se la clavan paga con una carta de su mano, y esa también se puede reclamar.",
+    "La carta de la mesa nunca se va a la mano.",
+    "Con reloj: 10 segundos para sacar, para decidir y para reclamar. Si se acaba, la carta se va a la basura.",
+    "La basura (4 jugadores): el cuarto espera sin cartas. Cuando se juntan 8 en la basura, esas son su mano y entra a jugar.",
     "Si se acaba el mazo, la mano no cuenta.",
 )
 
@@ -143,15 +156,16 @@ fun PrepararConquian(prefs: Preferencias, alAtras: () -> Unit, alJugar: (nueva: 
             Nota(
                 when (prefs.conquianJugadores) {
                     2 -> "Tú contra la compu. Es como más se juega."
-                    3 -> "Cada quien para sí. La carta pasa por los tres."
-                    else -> "Tres empiezan y el cuarto espera sin cartas. Cuando se han tirado 8, esas son suyas y entra a jugar. En cada mano le toca esperar a otro."
+                    3 -> "Cada quien para sí: uno a tu derecha y otro a tu izquierda."
+                    else -> "Tres empiezan y el cuarto espera sin cartas. Cuando se juntan 8 en la basura, esas son suyas y entra a jugar. En cada mano le toca esperar a otro."
                 },
             )
             Etiqueta("Meta")
             Selector(listOf("Una mano", "Ganar 3 manos"), if (prefs.conquianMeta == 1) 0 else 1) { prefs.cambiarConquianMeta(if (it == 0) 1 else 3) }
             Etiqueta("Reglas de la casa")
             Interruptor("Cambio al empezar", "Todos pasan una carta que no quieran al de su derecha", prefs.conquianCambio, prefs::cambiarConquianCambio)
-            Interruptor("Carta obligada", "Si la carta le queda a lo que ya bajaste, la tienes que tomar", prefs.conquianObligada, prefs::cambiarConquianObligada)
+            Interruptor("Con reloj", "10 segundos para sacar del mazo, decidir y reclamar", prefs.conquianReloj, prefs::cambiarConquianReloj)
+            Interruptor("Sonidos", "Barajeo al repartir y golpe de carta", prefs.sonidos, prefs::cambiarSonidos)
             Spacer(Modifier.height(20.dp))
             if (prefs.partidaConquian != null) {
                 BotonPrincipal("Seguir partida") { alJugar(false) }
@@ -199,8 +213,21 @@ private fun Interruptor(titulo: String, detalle: String, activo: Boolean, cambia
 
 // ------------------------------- JUEGO -------------------------------
 
+/** Dónde se sienta cada rival: el 1 a tu derecha y se sigue alrededor de la mesa. */
+private enum class Lugar { ARRIBA, IZQUIERDA, DERECHA }
+
+private fun lugares(n: Int): Map<Lugar, Int> = when (n) {
+    2 -> mapOf(Lugar.ARRIBA to 1)
+    3 -> mapOf(Lugar.DERECHA to 1, Lugar.IZQUIERDA to 2)
+    else -> mapOf(Lugar.DERECHA to 1, Lugar.ARRIBA to 2, Lugar.IZQUIERDA to 3)
+}
+
+/** Fases en las que corre el reloj de 10 segundos (solo para ti). */
+private val CON_RELOJ = setOf(F.SACAR, F.MIRAR, F.RECLAMO, F.DECIDIR)
+
 @Composable
 fun ConquianPantalla(prefs: Preferencias, alSalir: () -> Unit) {
+    val sonidos = rememberSonidos()
     val juego = remember {
         JuegoConquian(
             prefs.partidaConquian ?: ReglasConquian.nuevaPartida(prefs.opcionesConquian()),
@@ -208,6 +235,7 @@ fun ConquianPantalla(prefs: Preferencias, alSalir: () -> Unit) {
             alTerminar = { g -> if (g == 0) prefs.registrarGanada("conquian", 0, 0) else if (g > 0) prefs.registrarPerdida("conquian") },
         )
     }
+    juego.alSonar = { if (prefs.sonidos) { if (it == "barajeo") sonidos.barajear() else sonidos.carta() } }
     val e = juego.estado
     var elegidas by remember { mutableStateOf<List<Int>>(emptyList()) }
     var porPalo by remember { mutableStateOf(true) }
@@ -216,41 +244,72 @@ fun ConquianPantalla(prefs: Preferencias, alSalir: () -> Unit) {
     var verReglas by remember { mutableStateOf(false) }
     var confirmarNueva by remember { mutableStateOf(false) }
     var verFin by remember { mutableStateOf(false) }
+    var verClavar by remember { mutableStateOf(false) }
+    var quedan by remember { mutableIntStateOf(ReglasConquian.SEGUNDOS) }
     val vibrador = LocalHapticFeedback.current
     val yo = e.leToca == 0
 
-    BackHandler { if (verReglas) verReglas = false else pausado = !pausado }
+    BackHandler { if (verReglas) verReglas = false else if (verClavar) verClavar = false else pausado = !pausado }
     val ciclo by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val activa = ciclo.isAtLeast(Lifecycle.State.RESUMED)
     LaunchedEffect(activa) { if (!activa) pausado = true }
     LaunchedEffect(nota) { if (nota != null) { delay(2_500); nota = null } }
-    LaunchedEffect(e.fase, e.fila, e.turno) { elegidas = emptyList() }
+    LaunchedEffect(e.fase, e.turno, e.dueno, e.abierta) { elegidas = emptyList(); verClavar = false }
     LaunchedEffect(yo) { if (yo && prefs.vibracion) vibrador.performHapticFeedback(HapticFeedbackType.LongPress) }
-    LaunchedEffect(e.fase) { verFin = false; if (e.fase == FaseConquian.FIN) { delay(1_000); verFin = true } }
+    LaunchedEffect(e.fase) { verFin = false; if (e.fase == F.FIN) { delay(1_000); verFin = true } }
+    // Al abrir una partida recién repartida suena el barajeo (los sonidos tardan un poco en cargar)
+    LaunchedEffect(Unit) {
+        val nueva = e.tiradas.isEmpty() && e.bajadas.all { it.isEmpty() } && e.abierta == null &&
+            e.mazo.size == 40 - ReglasConquian.EN_MANO * e.manos.count { it.isNotEmpty() }
+        if (nueva && prefs.sonidos) { delay(350); sonidos.barajear() }
+    }
 
-    // Turno de la compu (y abrir el mazo)
+    // Turno de la compu. En el reclamo las compus contestan primero y luego esperan tu respuesta.
+    val paso = remember(e) { ReglasConquian.avanzar(e, humano = 0) }
     LaunchedEffect(e, pausado, activa) {
-        if (pausado || !activa || yo || e.fase == FaseConquian.FIN) return@LaunchedEffect
-        val entro = e.avisos.contains("¡Entro!") && e.fase == FaseConquian.ABRIR
-        delay(if (entro) 1_800 else 950)
-        juego.poner(ReglasConquian.avanzar(e))
+        if (pausado || !activa || paso == null) return@LaunchedEffect
+        delay(
+            when {
+                e.avisos.contains("¡Entro!") && e.fase == F.SACAR -> 1_800L
+                e.fase == F.RECLAMO && 0 in e.pendientes -> 600L
+                e.fase == F.RECLAMO || e.fase == F.MIRAR -> 1_300L
+                else -> 950L
+            },
+        )
+        juego.poner(paso)
     }
 
-    fun hacer(nuevo: EstadoConquian?) {
-        if (juego.poner(nuevo) && prefs.vibracion) vibrador.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    // Tu reloj: si se acaba, la carta se va a la basura
+    val corre = e.op.reloj && yo && e.fase in CON_RELOJ
+    LaunchedEffect(corre, e.fase, e.turno, e.dueno, e.abierta, pausado, activa) {
+        quedan = ReglasConquian.SEGUNDOS
+        if (!corre || pausado || !activa) return@LaunchedEffect
+        while (quedan > 0) { delay(1_000); quedan-- }
+        val ahora = juego.estado
+        if (ahora.leToca != 0) return@LaunchedEffect
+        juego.poner(
+            when (ahora.fase) {
+                F.SACAR -> ReglasConquian.sacarTarde(ahora)
+                F.MIRAR -> ReglasConquian.noSirve(ahora)
+                F.RECLAMO -> ReglasConquian.reclamar(ahora, 0, false)
+                F.DECIDIR -> ReglasConquian.soltar(ahora)
+                else -> null
+            },
+        )
     }
 
-    val obligada = yo && e.fase == FaseConquian.OFERTA && ReglasConquian.esObligada(e, 0)
-    // Sin ayudas: el botón se puede tocar siempre y, si las cartas no forman juego, se avisa
-    val puedeBajar = yo && e.fase == FaseConquian.OFERTA && (elegidas.isNotEmpty() || e.bajadas[0].isNotEmpty())
+    fun hacer(nuevo: EstadoConquian?, siNo: String? = null) {
+        if (juego.poner(nuevo)) { if (prefs.vibracion) vibrador.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+        else if (siNo != null) nota = siNo
+    }
 
     fun tocar(c: Int) {
         // Siempre la partida de este momento, no la del dibujo anterior
         val ahora = juego.estado
         if (ahora.leToca != 0 || c !in ahora.manos[0]) return
         elegidas = when (ahora.fase) {
-            FaseConquian.OFERTA -> if (c in elegidas) elegidas - c else elegidas + c
-            FaseConquian.TIRAR, FaseConquian.CAMBIO -> if (elegidas == listOf(c)) emptyList() else listOf(c)
+            F.MIRAR, F.DECIDIR -> if (c in elegidas) elegidas - c else elegidas + c
+            F.TIRAR, F.PAGAR, F.CAMBIO -> if (elegidas == listOf(c)) emptyList() else listOf(c)
             else -> elegidas
         }
     }
@@ -269,27 +328,45 @@ fun ConquianPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                         )
                     }
                 }
-                Mesa(e, prefs, bajita, Modifier.weight(1f))
-                Text(
-                    nota ?: estado(e, obligada),
+                Mesa(e, prefs, bajita, Modifier.weight(1f)) { hacer(ReglasConquian.sacar(juego.estado)) }
+                Row(
                     Modifier.fillMaxWidth().heightIn(min = if (bajita) 28.dp else 36.dp).padding(horizontal = 14.dp, vertical = 3.dp),
-                    textAlign = TextAlign.Center, fontSize = if (bajita) 13.sp else 14.sp,
-                    fontWeight = if (yo || nota != null) FontWeight.Bold else FontWeight.Normal,
-                    color = if (yo || nota != null) Col.Oro else Col.TextoSuave,
-                )
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        nota ?: estado(e), Modifier.weight(1f, fill = false),
+                        textAlign = TextAlign.Center, fontSize = if (bajita) 13.sp else 14.sp,
+                        fontWeight = if (yo || nota != null) FontWeight.Bold else FontWeight.Normal,
+                        color = if (yo || nota != null) Col.Oro else Col.TextoSuave,
+                    )
+                    if (corre) Text(
+                        "⏱ $quedan", Modifier.padding(start = 8.dp).background(Color.Black.copy(alpha = 0.4f), RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 1.dp),
+                        fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (quedan <= 3) Color(0xFFFF8A65) else Col.Crema,
+                    )
+                }
                 Mano(e, elegidas, porPalo, bajita) { tocar(it) }
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     when {
-                        yo && e.fase == FaseConquian.CAMBIO -> Accion("Pasar esta carta", elegidas.size == 1, true) {
-                            hacer(ReglasConquian.cambiar(e, elegidas[0]))
+                        yo && e.fase == F.CAMBIO -> Accion("Pasar esta carta", elegidas.size == 1) { hacer(ReglasConquian.cambiar(juego.estado, elegidas[0])) }
+                        yo && e.fase == F.SACAR -> Accion("Sacar del mazo") { hacer(ReglasConquian.sacar(juego.estado)) }
+                        yo && e.fase == F.MIRAR -> {
+                            Accion("Bajar") { hacer(ReglasConquian.bajar(juego.estado, elegidas), "Esas cartas no forman juego con esta") }
+                            Accion("No me sirve", principal = false) { hacer(ReglasConquian.noSirve(juego.estado)) }
                         }
-                        yo && e.fase == FaseConquian.TIRAR -> Accion("Tirar", elegidas.size == 1, true) { hacer(ReglasConquian.tirar(e, elegidas[0])) }
+                        yo && e.fase == F.RECLAMO -> {
+                            Accion("¡La quiero!") { hacer(ReglasConquian.reclamar(juego.estado, 0, true)) }
+                            Accion("No la quiero", principal = false) { hacer(ReglasConquian.reclamar(juego.estado, 0, false)) }
+                        }
+                        yo && e.fase == F.DECIDIR -> {
+                            Accion("Bajar") { hacer(ReglasConquian.bajar(juego.estado, elegidas), "Esas cartas no forman juego con esta") }
+                            Accion("Clavar", principal = false) { verClavar = true }
+                            Accion("Soltarla", principal = false) { hacer(ReglasConquian.soltar(juego.estado)) }
+                        }
+                        yo && e.fase == F.TIRAR -> Accion("Tirar", elegidas.size == 1) { hacer(ReglasConquian.tirar(juego.estado, elegidas[0])) }
+                        yo && e.fase == F.PAGAR -> Accion("Pagar con esta", elegidas.size == 1) { hacer(ReglasConquian.pagar(juego.estado, elegidas[0])) }
                         else -> {
-                            Accion("Bajar", puedeBajar, true) {
-                                val nuevo = ReglasConquian.bajar(juego.estado, elegidas)
-                                if (nuevo == null) nota = "Esas cartas no forman juego con la de la mesa" else hacer(nuevo)
-                            }
-                            Accion("Pasar", yo && e.fase == FaseConquian.OFERTA && !obligada, false) { hacer(ReglasConquian.pasar(e)) }
+                            Accion("Bajar", false) {}
+                            Accion("Pasar", false, principal = false) {}
                         }
                     }
                 }
@@ -297,13 +374,15 @@ fun ConquianPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                     Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = if (bajita) 8.dp else 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (prefs.pistas) Chica("💡 Pista", yo && e.fase != FaseConquian.FIN) {
-                        when (e.fase) {
-                            FaseConquian.OFERTA -> {
-                                val m = ReglasConquian.mejor(e, 0)
-                                if (m == null) nota = "Esta carta no te sirve: mejor pasa" else elegidas = m.deMano
+                    val puedePista = yo && e.fase in setOf(F.CAMBIO, F.MIRAR, F.DECIDIR, F.TIRAR, F.PAGAR)
+                    if (prefs.pistas) Chica("💡 Pista", puedePista) {
+                        val ahora = juego.estado
+                        when (ahora.fase) {
+                            F.MIRAR, F.DECIDIR -> {
+                                val m = ReglasConquian.mejor(ahora, 0, ahora.abierta!!.carta)
+                                if (m == null) nota = "No te sirve para bajar" else elegidas = m.deMano
                             }
-                            else -> elegidas = listOf(ReglasConquian.peor(e, 0, kotlin.random.Random(0)))
+                            else -> elegidas = listOf(ReglasConquian.peor(ahora, 0, kotlin.random.Random(0)))
                         }
                     }
                     Chica(if (porPalo) "🔃 Por número" else "🔃 Por palo") { porPalo = !porPalo }
@@ -319,17 +398,31 @@ fun ConquianPantalla(prefs: Preferencias, alSalir: () -> Unit) {
                 Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) { ListaReglas() }
                 BotonPrincipal("Entendido") { verReglas = false }
             }
-            e.fase == FaseConquian.FIN && verFin -> FinMano(e, alSalir, otra = { juego.nuevaPartida() }, seguir = { juego.siguienteMano() })
+            verClavar && e.fase == F.DECIDIR && yo -> Letrero(onFuera = { verClavar = false }) {
+                Text("¿A quién se la clavas?", fontSize = 21.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text("Se va directo a lo que tiene abajo y paga con una carta de su mano.", fontSize = 14.sp, color = Col.TextoSuave, textAlign = TextAlign.Center)
+                val conJuegos = (1 until e.jugadores).filter { e.juega(it) && e.bajadas[it].isNotEmpty() }
+                if (conJuegos.isEmpty()) Text("Nadie tiene nada abajo todavía.", fontSize = 14.sp, color = Col.TextoSuave)
+                conJuegos.forEach { k ->
+                    BotonSecundario(NOMBRES[k]) {
+                        verClavar = false
+                        hacer(ReglasConquian.clavar(juego.estado, k), "No le entra a ${NOMBRES[k]}")
+                    }
+                }
+                BotonSecundario("Mejor no") { verClavar = false }
+            }
+            e.fase == F.FIN && verFin -> FinMano(e, alSalir, otra = { juego.nuevaPartida() }, seguir = { juego.siguienteMano() })
             confirmarNueva -> Letrero(onFuera = { confirmarNueva = false }) {
                 Text("¿Empezar otra partida?", fontSize = 21.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Text("Esta cuenta como perdida.", fontSize = 14.sp, color = Col.TextoSuave)
-                BotonPrincipal("Sí, otra") { confirmarNueva = false; prefs.abandonarConquian(); juego.poner(ReglasConquian.nuevaPartida(prefs.opcionesConquian())) }
+                BotonPrincipal("Sí, otra") { confirmarNueva = false; prefs.abandonarConquian(); juego.nuevaPartida(prefs.opcionesConquian()) }
                 BotonSecundario("No, seguir") { confirmarNueva = false }
             }
             pausado -> Letrero(onFuera = { pausado = false }) {
                 Text("Pausa", fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text("Tu partida se guarda sola.", fontSize = 14.sp, color = Col.TextoSuave)
                 BotonPrincipal("Seguir jugando") { pausado = false }
+                BotonSecundario(if (prefs.sonidos) "🔊 Sonidos: sí" else "🔇 Sonidos: no") { prefs.cambiarSonidos(!prefs.sonidos) }
                 BotonSecundario("Partida nueva") { pausado = false; confirmarNueva = true }
                 BotonSecundario("Salir al inicio", alSalir)
             }
@@ -337,19 +430,34 @@ fun ConquianPantalla(prefs: Preferencias, alSalir: () -> Unit) {
     }
 }
 
-private fun estado(e: EstadoConquian, obligada: Boolean): String = when {
-    e.fase == FaseConquian.FIN -> "Fin de la mano"
-    e.leToca == 0 && e.fase == FaseConquian.CAMBIO -> "Escoge una carta para pasársela a ${NOMBRES[e.siguiente(0)]}"
-    e.leToca == 0 && e.fase == FaseConquian.TIRAR -> "Tira una carta de tu mano"
-    e.leToca == 0 && obligada -> "Carta obligada: le queda a lo que ya bajaste"
-    e.leToca == 0 -> "Tu turno: baja la carta o pasa"
-    e.espera == 0 -> "Esperas la basura: van ${e.tiradas.size} de 8 cartas tiradas"
-    e.fase == FaseConquian.OFERTA -> "${NOMBRES[e.fila[0]]} está viendo la carta…"
-    else -> "Un momento…"
+/** Qué está pasando, sin ayudas: solo dice qué toca hacer. */
+private fun estado(e: EstadoConquian): String {
+    val a = e.abierta
+    return when {
+        e.fase == F.FIN -> "Fin de la mano"
+        e.leToca == 0 -> when (e.fase) {
+            F.CAMBIO -> "Escoge una carta para pasársela a ${NOMBRES[e.siguiente(0)]}"
+            F.SACAR -> "Te toca sacar del mazo"
+            F.MIRAR -> "¿Te sirve? Bájala o di que no"
+            F.RECLAMO -> "Se fue a la basura: ¿la quieres?"
+            F.DECIDIR -> "Es tuya: bájala o clávasela a alguien"
+            F.TIRAR -> "Tira una carta de tu mano"
+            F.PAGAR -> "Te la clavaron: paga con una carta de tu mano"
+            else -> ""
+        }
+        e.espera == 0 -> "Esperas la basura: van ${e.tiradas.size} de 8"
+        e.fase == F.SACAR -> "${NOMBRES[e.turno]} saca del mazo…"
+        e.fase == F.MIRAR -> "${NOMBRES[e.turno]} está viendo su carta…"
+        e.fase == F.RECLAMO -> "¿Alguien la quiere?"
+        e.fase == F.DECIDIR && a != null -> "${NOMBRES[e.dueno]} la pidió…"
+        e.fase == F.PAGAR -> "${NOMBRES[e.turno]} paga con una carta…"
+        e.fase == F.TIRAR -> "${NOMBRES[e.turno]} va a tirar…"
+        else -> "Un momento…"
+    }
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.Accion(texto: String, habilitado: Boolean, principal: Boolean, onClick: () -> Unit) {
+private fun RowScope.Accion(texto: String, habilitado: Boolean = true, principal: Boolean = true, onClick: () -> Unit) {
     if (principal) Boton3D(onClick, Modifier.weight(1f).heightIn(min = 48.dp), habilitado = habilitado, rellenoInterno = PaddingValues(8.dp)) { TextoBoton(texto, 16) }
     else Boton3D(onClick, Modifier.weight(1f).heightIn(min = 48.dp), relleno = RellenoCrema, canto = Col.CremaCanto, habilitado = habilitado, rellenoInterno = PaddingValues(8.dp)) {
         TextoBoton(texto, 16, Col.TextoOscuro)
@@ -357,10 +465,10 @@ private fun androidx.compose.foundation.layout.RowScope.Accion(texto: String, ha
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.Chica(texto: String, habilitado: Boolean = true, onClick: () -> Unit) {
+private fun RowScope.Chica(texto: String, habilitado: Boolean = true, onClick: () -> Unit) {
     Boton3D(
         onClick, Modifier.weight(1f).heightIn(min = 40.dp), habilitado = habilitado, grosor = 4.dp,
-        relleno = com.sobremesa.juegos.ui.RellenoMadera, canto = Col.MaderaCanto, rellenoInterno = PaddingValues(6.dp),
+        relleno = RellenoMadera, canto = Col.MaderaCanto, rellenoInterno = PaddingValues(6.dp),
     ) { TextoBoton(texto, 13) }
 }
 
@@ -382,83 +490,137 @@ private fun Burbuja(texto: String) {
     )
 }
 
+/** Un juego bajado, en cartas chicas encimadas. */
+@Composable
+private fun Juego(j: List<Int>, ancho: Dp, encime: Float = 0.22f) {
+    Row(horizontalArrangement = Arrangement.spacedBy(-(ancho * encime))) { j.forEach { CartaEspanola(it, ancho, chica = true) } }
+}
+
 /** Lo que alguien ya bajó, en cartas chicas. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Juegos(juegos: List<List<Int>>, ancho: Dp, modifier: Modifier = Modifier) {
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        juegos.forEach { j ->
-            Row(horizontalArrangement = Arrangement.spacedBy(-(ancho * 0.22f))) { j.forEach { CartaEspanola(it, ancho, chica = true) } }
-        }
+        juegos.forEach { Juego(it, ancho) }
     }
 }
 
-/** Fila de un jugador en la mesa. */
+private fun Modifier.ilumina(si: Boolean) = this
+    .background(if (si) Col.Oro.copy(alpha = 0.14f) else Color.Transparent, RoundedCornerShape(12.dp))
+    .then(if (si) Modifier.border(2.dp, Col.Oro, RoundedCornerShape(12.dp)) else Modifier)
+
+/** Fila de un jugador (tú abajo, o el de enfrente arriba). */
 @Composable
 private fun Fila(e: EstadoConquian, j: Int, bajita: Boolean) {
-    val toca = e.leToca == j || (e.fase == FaseConquian.FIN && e.ganador == j)
-    val chica = if (bajita) 23.dp else 27.dp
     Row(
-        Modifier.fillMaxWidth().heightIn(min = if (bajita) 40.dp else 50.dp)
-            .background(if (toca) Col.Oro.copy(alpha = 0.14f) else Color.Transparent, RoundedCornerShape(12.dp))
-            .then(if (toca) Modifier.border(2.dp, Col.Oro, RoundedCornerShape(12.dp)) else Modifier)
-            .padding(horizontal = 4.dp, vertical = 3.dp),
+        Modifier.fillMaxWidth().heightIn(min = if (bajita) 40.dp else 50.dp).ilumina(e.actua == j).padding(horizontal = 4.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Avatar(if (j == 0) "🙂" else "🤖", toca, if (bajita) 26.dp else 30.dp)
+        Avatar(if (j == 0) "🙂" else "🤖", e.actua == j, if (bajita) 26.dp else 30.dp)
         Column(Modifier.width(66.dp)) {
             Text(NOMBRES[j], fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(
-                if (j == 0) "${e.bajadas[0].sumOf { it.size }} de 9" else if (j == e.espera) "espera" else "${e.manos[j].size} cartas",
-                fontSize = 11.sp, color = Color(0xFFDCEBDF), maxLines = 1,
-            )
+            Text(cuenta(e, j), fontSize = 11.sp, color = Color(0xFFDCEBDF), maxLines = 1)
         }
         Box(Modifier.weight(1f)) {
             when {
                 j == e.espera -> Text(
-                    if (j == 0) "Esperas tus 8 cartas" else "🗑️ Entra al juntarse 8 tiradas (${e.tiradas.size})",
+                    if (j == 0) "Esperas tus 8 cartas" else "🗑️ Entra al juntarse 8 en la basura (${e.tiradas.size})",
                     fontSize = 11.sp, color = Color(0xFFCFE3D6),
                 )
                 e.bajadas[j].isEmpty() -> Text(if (j == 0) "Aquí bajas tus juegos" else "Nada abajo", fontSize = 11.sp, color = Color(0xFFCFE3D6))
-                else -> Juegos(e.bajadas[j], chica)
+                else -> Juegos(e.bajadas[j], if (bajita) 23.dp else 27.dp)
             }
         }
         if (e.avisos[j].isNotEmpty()) Burbuja(e.avisos[j])
     }
 }
 
+private fun cuenta(e: EstadoConquian, j: Int) = when {
+    j == 0 -> "${e.bajadas[0].sumOf { it.size }} de 9"
+    j == e.espera -> "espera"
+    else -> "${e.manos[j].size} cartas"
+}
+
+/** Un rival sentado a un lado: todo en columna. */
 @Composable
-private fun Mesa(e: EstadoConquian, prefs: Preferencias, bajita: Boolean, modifier: Modifier) {
+private fun Lado(e: EstadoConquian, j: Int) {
+    Column(
+        Modifier.width(80.dp).fillMaxHeight().ilumina(e.actua == j).padding(vertical = 6.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Avatar("🤖", e.actua == j, 28.dp)
+        Text(NOMBRES[j], fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(cuenta(e, j), fontSize = 11.sp, color = Color(0xFFDCEBDF), maxLines = 1)
+        if (e.avisos[j].isNotEmpty()) Burbuja(e.avisos[j])
+        when {
+            j == e.espera -> Text("🗑️ Entra al juntarse 8 (${e.tiradas.size})", fontSize = 11.sp, color = Color(0xFFCFE3D6), textAlign = TextAlign.Center)
+            e.bajadas[j].isEmpty() -> Text("Nada abajo", fontSize = 11.sp, color = Color(0xFFCFE3D6))
+            else -> e.bajadas[j].forEach { Juego(it, 22.dp, encime = 0.55f) }
+        }
+    }
+}
+
+@Composable
+private fun Mesa(e: EstadoConquian, prefs: Preferencias, bajita: Boolean, modifier: Modifier, alSacar: () -> Unit) {
     val forma = RoundedCornerShape(16.dp)
+    val lugar = lugares(e.jugadores)
+    val conLados = e.jugadores > 2
     Column(
         modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).shadow(12.dp, RoundedCornerShape(20.dp))
             .background(Col.MaderaClara, RoundedCornerShape(20.dp)).padding(6.dp).fieltro(TELAS[prefs.tela], forma).padding(6.dp),
     ) {
-        (1 until e.jugadores).forEach { Fila(e, it, bajita) }
-        // Centro: mazo, carta abierta y tiradas
-        val pila = if (bajita) 40.dp else 52.dp
-        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            Centro(if (e.mazo.isEmpty()) "Mazo vacío" else "Mazo: ${e.mazo.size}") {
-                if (e.mazo.isEmpty()) Hueco(pila) else Box { repeat(minOf(3, e.mazo.size)) { DorsoEspanol(pila, Modifier.offset(y = (-2 * it).dp)) } }
-            }
-            val a = e.abierta
-            Centro(
-                when { a == null -> ""; a.delMazo -> "Del mazo"; a.de == 0 -> "La tiraste"; else -> "La tiró ${NOMBRES[a.de]}" }, Col.Oro,
-            ) { if (a == null) Hueco(pila) else key(a) { CartaEspanola(a.carta, if (bajita) 50.dp else 68.dp, borde = Col.Oro) } }
-            Centro(if (e.espera >= 0) "🗑️ Basura: ${e.tiradas.size} de 8" else "Tiradas: ${e.tiradas.size}") {
-                if (e.tiradas.isEmpty()) Hueco(pila) else CartaEspanola(e.tiradas.last(), pila)
-            }
+        lugar[Lugar.ARRIBA]?.let { Fila(e, it, bajita) }
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+            lugar[Lugar.IZQUIERDA]?.let { Lado(e, it) }
+            Centro(e, bajita, conLados, Modifier.weight(1f).fillMaxHeight(), alSacar)
+            lugar[Lugar.DERECHA]?.let { Lado(e, it) }
         }
         Fila(e, 0, bajita)
     }
 }
 
+/** Mazo, la carta en juego y la basura. */
 @Composable
-private fun key(a: Abierta, f: @Composable () -> Unit) = androidx.compose.runtime.key(a.carta, a.de, a.delMazo) { f() }
+private fun Centro(e: EstadoConquian, bajita: Boolean, conLados: Boolean, modifier: Modifier, alSacar: () -> Unit) {
+    val pila = if (bajita || conLados) 42.dp else 52.dp
+    val grande = if (bajita || conLados) 52.dp else 68.dp
+    val ancho = if (conLados) 62.dp else 96.dp
+    val a = e.abierta
+    val sacoYo = e.fase == F.SACAR && e.leToca == 0
+    val tocar by rememberUpdatedState(alSacar)
+    Row(modifier, horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        Montoncito(if (sacoYo) "¡Toca el mazo!" else if (e.mazo.isEmpty()) "Mazo vacío" else "Mazo: ${e.mazo.size}", ancho, if (sacoYo) Col.Oro else Col.Crema) {
+            if (e.mazo.isEmpty()) Hueco(pila)
+            else Box(
+                (if (sacoYo) Modifier.border(3.dp, Col.Oro, RoundedCornerShape(7.dp)).clickable { tocar() } else Modifier).padding(2.dp),
+            ) { repeat(minOf(3, e.mazo.size)) { DorsoEspanol(pila, Modifier.offset(y = (-2 * it).dp)) } }
+        }
+        when {
+            a != null && e.fase == F.MIRAR -> Montoncito(if (e.turno == 0) "Solo tú la ves" else "${NOMBRES[e.turno]} la ve", ancho, Col.Oro) {
+                key(a) { if (e.turno == 0) CartaEspanola(a.carta, grande, borde = Col.Oro) else DorsoEspanol(grande) }
+            }
+            a != null && e.fase == F.DECIDIR -> Montoncito(if (e.dueno == 0) "La pediste" else "La pidió ${NOMBRES[e.dueno]}", ancho, Col.Oro) {
+                key(a) { CartaEspanola(a.carta, grande, borde = Col.Oro) }
+            }
+            else -> Montoncito("", ancho) { Hueco(grande) }
+        }
+        val reclamo = a != null && e.fase == F.RECLAMO
+        Montoncito(
+            when { reclamo -> "¿Alguien la quiere?"; e.espera >= 0 -> "🗑️ Basura: ${e.tiradas.size} de 8"; else -> "Basura: ${e.tiradas.size}" },
+            ancho, if (reclamo) Col.Oro else Col.Crema,
+        ) {
+            when {
+                reclamo -> key(a) { CartaEspanola(a!!.carta, pila, borde = Col.Oro) }
+                e.tiradas.isEmpty() -> Hueco(pila)
+                else -> CartaEspanola(e.tiradas.last(), pila)
+            }
+        }
+    }
+}
 
 @Composable
-private fun Centro(texto: String, color: Color = Col.Crema, contenido: @Composable () -> Unit) {
-    Column(Modifier.width(96.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+private fun Montoncito(texto: String, ancho: Dp, color: Color = Col.Crema, contenido: @Composable () -> Unit) {
+    Column(Modifier.width(ancho), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
         contenido()
         Text(texto, fontSize = 11.sp, color = color, textAlign = TextAlign.Center, fontWeight = if (color == Col.Oro) FontWeight.Bold else FontWeight.Normal, lineHeight = 13.sp)
     }
@@ -484,7 +646,7 @@ private fun Mano(e: EstadoConquian, elegidas: List<Int>, porPalo: Boolean, bajit
         val ancho = if (bajita) 49.dp else 53.dp
         if (mano.isEmpty()) {
             Text(
-                if (e.espera == 0) "🗑️ Todavía no tienes cartas. Las primeras 8 que se tiren serán tuyas." else "Sin cartas en la mano",
+                if (e.espera == 0) "🗑️ Todavía no tienes cartas. Las primeras 8 de la basura serán tuyas." else "Sin cartas en la mano",
                 fontSize = 14.sp, color = Col.TextoSuave, textAlign = TextAlign.Center,
             )
             return@BoxWithConstraints
@@ -492,13 +654,15 @@ private fun Mano(e: EstadoConquian, elegidas: List<Int>, porPalo: Boolean, bajit
         // Se enciman solo lo necesario para que quepan
         val hueco = if (mano.size < 2) 0.dp else minOf(5.dp, (maxWidth - ancho * mano.size) / (mano.size - 1))
         Row(horizontalArrangement = Arrangement.spacedBy(hueco)) {
-            mano.forEach { c -> androidx.compose.runtime.key(c) {
-                val sube by animateDpAsState(if (c in elegidas) (-14).dp else 0.dp, tween(150), label = "sube")
-                CartaEspanola(
-                    c, ancho, Modifier.offset(y = sube).clickable(null, null) { tocar(c) },
-                    borde = if (c in elegidas) Col.Oro else null,
-                )
-            } }
+            mano.forEach { c ->
+                key(c) {
+                    val sube by animateDpAsState(if (c in elegidas) (-14).dp else 0.dp, tween(150), label = "sube")
+                    CartaEspanola(
+                        c, ancho, Modifier.offset(y = sube).clickable(null, null) { tocar(c) },
+                        borde = if (c in elegidas) Col.Oro else null,
+                    )
+                }
+            }
         }
     }
 }
